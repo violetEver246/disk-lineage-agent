@@ -1,0 +1,1448 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>全盘线索链管理控制台 · Disk Lineage Agent</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --surface: #ffffff;
+      --surface-2: #f8fafc;
+      --surface-3: #f1f5f9;
+      --border: #e5e7eb;
+      --border-hover: #cbd5e1;
+      --text: #111827;
+      --text-2: #4b5563;
+      --text-3: #6b7280;
+      --accent: #2563eb;
+      --accent-soft: #eff6ff;
+      --accent-border: #bfdbfe;
+      --danger: #dc2626;
+      --danger-soft: #fef2f2;
+      --danger-border: #fecaca;
+      --success: #059669;
+      --success-soft: #ecfdf5;
+      --success-border: #a7f3d0;
+      --warn: #d97706;
+      --warn-soft: #fffbeb;
+      --warn-border: #fde68a;
+      --shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03);
+      --radius: 12px;
+    }
+    body.dark {
+      --bg: #0f1115;
+      --surface: #171a21;
+      --surface-2: #1d212b;
+      --surface-3: #252a36;
+      --border: #2a303d;
+      --border-hover: #3e4659;
+      --text: #f3f4f6;
+      --text-2: #9ca3af;
+      --text-3: #6b7280;
+      --accent: #60a5fa;
+      --accent-soft: rgba(96, 165, 250, 0.12);
+      --accent-border: rgba(96, 165, 250, 0.28);
+      --danger: #f87171;
+      --danger-soft: rgba(248, 113, 113, 0.12);
+      --danger-border: rgba(248, 113, 113, 0.28);
+      --success: #34d399;
+      --success-soft: rgba(52, 211, 153, 0.12);
+      --success-border: rgba(52, 211, 153, 0.28);
+      --warn: #fbbf24;
+      --warn-soft: rgba(251, 191, 36, 0.12);
+      --warn-border: rgba(251, 191, 36, 0.28);
+      --shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 14px 28px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-icon {
+      width: 34px; height: 34px; border-radius: 9px;
+      background: #2563eb; color: #fff;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 16px; font-weight: 700;
+    }
+    header h1 { margin: 0; font-size: 16px; font-weight: 600; }
+    header .sub { font-size: 12px; color: var(--text-3); margin-top: 1px; }
+
+    .container { max-width: 1260px; margin: 0 auto; padding: 22px 28px 80px; }
+
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      padding: 7px 14px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 500;
+      transition: all 0.12s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .btn:hover:not(:disabled) { border-color: var(--border-hover); background: var(--surface-3); }
+    .btn.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+    .btn.primary:hover:not(:disabled) { background: #1d4ed8; border-color: #1d4ed8; }
+    .btn.danger { background: var(--danger-soft); border-color: var(--danger-border); color: var(--danger); }
+    .btn.danger:hover:not(:disabled) { background: #dc2626; border-color: #dc2626; color: #fff; }
+    .btn.solid-danger { background: #dc2626; border-color: #dc2626; color: #fff; }
+    .btn.solid-danger:hover:not(:disabled) { background: #b91c1c; }
+    .btn.sm { padding: 5px 11px; font-size: 12px; border-radius: 7px; }
+    .btn.xs { padding: 3px 9px; font-size: 11px; border-radius: 6px; }
+    .btn:disabled { opacity: 0.42; cursor: not-allowed; }
+
+    /* Drives */
+    .drives { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; margin-bottom: 20px; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+      box-shadow: var(--shadow);
+    }
+    .drive-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+    .drive-name { font-size: 15px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+    .drive-pct { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .bar { height: 8px; background: var(--surface-3); border-radius: 99px; overflow: hidden; margin: 10px 0; }
+    .bar > div { height: 100%; border-radius: 99px; transition: width 0.35s ease; }
+    .drive-meta { font-size: 12.5px; color: var(--text-2); display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
+    .recon-box {
+      margin-top: 12px; padding: 9px 12px; border-radius: 8px;
+      background: var(--surface-2); border: 1px solid var(--border);
+      font-size: 12px; color: var(--text-2);
+    }
+
+    /* Filter Pills */
+    .pills { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 7px;
+      padding: 6px 13px; border-radius: 999px;
+      border: 1px solid var(--border); background: var(--surface);
+      color: var(--text-2); font-size: 13px; cursor: pointer;
+      transition: all 0.12s ease;
+    }
+    .pill:hover { border-color: var(--border-hover); color: var(--text); }
+    .pill.active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+
+    /* Toolbar */
+    .toolbar {
+      display: flex; flex-wrap: wrap; gap: 12px;
+      align-items: center; justify-content: space-between;
+      margin-bottom: 14px; padding: 11px 16px;
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 10px; box-shadow: var(--shadow);
+    }
+    .toolbar-left, .toolbar-right { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    input[type="text"], select {
+      background: var(--surface-2); color: var(--text);
+      border: 1px solid var(--border); border-radius: 8px;
+      padding: 7px 11px; font-size: 13px; outline: none;
+    }
+    input[type="text"]:focus, select:focus { border-color: var(--accent); background: var(--surface); }
+
+    /* Clean Card List */
+    .item-list { display: flex; flex-direction: column; gap: 10px; }
+    .item-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 15px 18px;
+      box-shadow: var(--shadow);
+      transition: border-color 0.12s;
+    }
+    .item-card:hover { border-color: var(--border-hover); }
+    .item-card.selected { border-color: var(--accent); background: var(--accent-soft); }
+
+    .item-head {
+      display: flex; justify-content: space-between; align-items: flex-start;
+      gap: 12px; flex-wrap: wrap; margin-bottom: 10px;
+    }
+    .item-head-left { display: flex; align-items: flex-start; gap: 11px; flex: 1; min-width: 280px; }
+    .item-chk { width: 16px; height: 16px; margin-top: 3px; accent-color: #2563eb; cursor: pointer; }
+    .item-title-block { flex: 1; min-width: 0; }
+    .item-path-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .item-size {
+      font-size: 13.5px; font-weight: 700; color: var(--text);
+      font-variant-numeric: tabular-nums;
+      background: var(--surface-3); padding: 2px 8px; border-radius: 6px;
+    }
+    .path-code {
+      font-family: Consolas, "SFMono-Regular", monospace;
+      font-size: 13px; color: var(--accent); word-break: break-all; font-weight: 500;
+    }
+    .item-entity { font-size: 12.5px; color: var(--text-2); margin-top: 4px; }
+    .item-head-right { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+
+    .badge {
+      display: inline-flex; align-items: center;
+      padding: 2px 9px; border-radius: 999px;
+      font-size: 11.5px; font-weight: 600;
+    }
+    .label-select { padding: 4px 8px; font-size: 12px; border-radius: 7px; color: var(--text-2); }
+
+    .item-body {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 10px; padding-top: 10px; border-top: 1px solid var(--border);
+    }
+    .note-strip {
+      padding: 8px 12px; border-radius: 8px; font-size: 12.5px;
+      background: var(--surface-2); border-left: 3px solid var(--border-hover);
+      color: var(--text);
+    }
+    .note-strip.safe { background: var(--success-soft); border-left-color: var(--success); }
+    .note-strip.caution { background: var(--danger-soft); border-left-color: var(--danger); }
+    .note-strip.advice { background: var(--accent-soft); border-left-color: var(--accent); }
+    .evidence-line { font-size: 12px; color: var(--text-3); margin-top: 6px; }
+
+    .sub-actions-strip {
+      margin-top: 10px; padding: 10px 14px; border-radius: 9px;
+      background: var(--warn-soft); border: 1px solid var(--warn-border);
+    }
+    .sub-actions-title { font-size: 12px; font-weight: 600; color: var(--warn); margin-bottom: 6px; }
+    .sub-action-row {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      padding: 6px 0; border-top: 1px solid rgba(0, 0, 0, 0.06);
+      flex-wrap: wrap;
+    }
+    .sub-action-row:first-of-type { border-top: none; padding-top: 0; }
+
+    /* Bottom Tabs & Logs */
+    .section-tabs {
+      display: flex; gap: 8px; margin-top: 28px; margin-bottom: 12px; flex-wrap: wrap;
+    }
+    .log-box {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 14px 18px;
+      max-height: 320px; overflow-y: auto; font-size: 13px;
+      box-shadow: var(--shadow);
+    }
+    .log-row { padding: 8px 0; border-bottom: 1px solid var(--border); }
+    .log-row:last-child { border-bottom: none; }
+    .muted { color: var(--text-3); font-size: 12px; }
+
+    /* Modals */
+    .modal-mask {
+      position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45);
+      backdrop-filter: blur(3px);
+      display: none; align-items: center; justify-content: center; z-index: 50;
+    }
+    .modal-mask.show { display: flex; }
+    .modal {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 14px; width: min(820px, 94vw); max-height: 86vh;
+      display: flex; flex-direction: column; overflow: hidden;
+      box-shadow: 0 20px 50px rgba(15, 23, 42, 0.22);
+    }
+    .modal-header {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 14px 20px; border-bottom: 1px solid var(--border);
+      background: var(--surface-2); flex-shrink: 0;
+    }
+    .modal-header h3 { margin: 0; font-size: 15px; font-weight: 600; }
+    .modal-content { padding: 18px 20px; overflow-y: auto; flex: 1; }
+    .modal-actions {
+      display: flex; justify-content: flex-end; gap: 10px;
+      padding: 12px 20px; border-top: 1px solid var(--border);
+      background: var(--surface-2); flex-shrink: 0;
+    }
+
+    /* Visual Folder Browser inside Migrate Modal */
+    .browser-bar {
+      display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+      margin-bottom: 10px; padding: 8px 10px;
+      background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px;
+    }
+    .browser-list {
+      border: 1px solid var(--border); border-radius: 9px;
+      max-height: 230px; overflow-y: auto; background: var(--surface);
+    }
+    .browser-item {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 8px 12px; border-bottom: 1px solid var(--border);
+      cursor: pointer; font-size: 13px; transition: background 0.1s;
+    }
+    .browser-item:last-child { border-bottom: none; }
+    .browser-item:hover:not(.disabled) { background: var(--accent-soft); }
+    .browser-item.disabled { opacity: 0.45; cursor: not-allowed; }
+    .quick-targets { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="brand-icon">D</div>
+      <div>
+        <h1>全盘线索链管理控制台</h1>
+        <div class="sub">0 Token 证据链 · 7 类智能标注（含「待定」保护池） · 场景化删除影响 · 可视化无痛迁移</div>
+      </div>
+    </div>
+    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+      <button class="btn primary" id="btnFullScan" onclick="triggerScan('full')" title="首次无截断全盘精确建档，可能耗时 2~5 分钟；完成后后续由 24h 哨兵实时增量同步">首次全盘精确建档</button>
+      <button class="btn" id="btnQuickScan" onclick="triggerScan('quick')">快速扫描</button>
+      <button class="btn" id="btnWatcher" onclick="toggleWatcher()" title="开启后 0 Token 后台常驻：监听下载给建议、桌面新建自动标待定、卸载自动查残留">🛡️ 开启 24h 守护</button>
+      <button class="btn" onclick="openAiSettings()" id="btnAiSettings">⚙️ AI 设置</button>
+      <button class="btn" onclick="refreshAll()" id="btnRefresh">刷新</button>
+      <button class="btn" id="btnLang" onclick="toggleLang()">🌐 EN</button>
+      <button class="btn" id="btnTheme" onclick="toggleTheme()">🌙 深色</button>
+      <button class="btn danger" onclick="shutdownApp()" id="btnExit" title="安全停止 24h 哨兵并退出程序">⏹ 退出</button>
+    </div>
+  </header>
+
+  <div class="container">
+    <div id="guideCard" class="card" style="margin-bottom:16px; background:var(--accent-soft); border-color:var(--accent-border);">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+        <b style="color:var(--accent); font-size:14px;">👋 新手 3 步上手指南（全部操作仅移入回收站，安全可还原）</b>
+        <button class="btn xs" onclick="dismissGuide()">我知道了，隐藏</button>
+      </div>
+      <div id="guideSteps" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:10px; font-size:12.5px; color:var(--text-2);">
+        <div><b>第 1 步 · 扫描建档</b>：点右上角「首次全盘精确建档」或「快速扫描」，看清各盘每一块空间去向。</div>
+        <div><b>第 2 步 · 放心瘦身</b>：先点下方「可重建缓存」标签或留意黄色「精准清理子项」，看清「删除影响」后一键移入回收站或迁移。</div>
+        <div><b>第 3 步 · 长期接管</b>：点右上角「🛡️ 开启 24h 守护」，0 Token 自动监听下载与新建文件，以后不用再操心。</div>
+      </div>
+    </div>
+
+    <div id="scanBanner" class="card" style="display:none; margin-bottom:16px; border-color:var(--accent);">
+      <div style="display:flex; justify-content:space-between; margin-bottom:6px;">
+        <b id="scanBannerTitle">正在扫描...</b>
+        <span class="muted" id="scanBannerTime">0s</span>
+      </div>
+      <div class="bar"><div id="scanBannerBar" style="width:5%; background:#2563eb;"></div></div>
+      <div class="muted" id="scanBannerDetail"></div>
+    </div>
+
+    <div class="drives" id="drivesBox"></div>
+    <div class="pills" id="labelPills"></div>
+
+    <div class="toolbar">
+      <div class="toolbar-left">
+        <label style="display:inline-flex; align-items:center; gap:6px; font-size:13px; color:var(--text-2); cursor:pointer;">
+          <input type="checkbox" id="chkAll" onclick="toggleSelectAll(this)" style="accent-color:#2563eb;" />
+          全选可清理项
+        </label>
+        <input type="text" id="searchInput" placeholder="搜索路径、软件名、用途、删除影响..." oninput="loadPaths()" style="width:280px;" />
+        <select id="driveFilter" onchange="loadPaths()">
+          <option value="all">全部盘符</option>
+          <option value="C:">仅 C 盘</option>
+          <option value="D:">仅 D 盘</option>
+        </select>
+        <select id="sortMode" onchange="renderPaths()">
+          <option value="actionable">优先显示可清理/含冗余项</option>
+          <option value="size">按占用体积降序</option>
+        </select>
+        <span class="muted" id="selectedInfo">已勾选 0 项</span>
+      </div>
+      <div class="toolbar-right">
+        <button class="btn primary" id="btnPreviewCleanup" onclick="previewBatchCleanup()" disabled>
+          预览批量清理计划 (Dry-Run)
+        </button>
+      </div>
+    </div>
+
+    <div class="item-list" id="pathsList"></div>
+
+    <div class="section-tabs">
+      <button class="btn sm primary" id="tabDuplicates" onclick="switchLogTab('duplicates')">👯 跨盘重复大文件</button>
+      <button class="btn sm" id="tabLargeFiles" onclick="switchLogTab('large_files')">超大单文件 (>200MB)</button>
+      <button class="btn sm" id="tabBlackholes" onclick="switchLogTab('blackholes')">隐形空间黑洞</button>
+      <button class="btn sm" id="tabEvents" onclick="switchLogTab('events')">线索事件流</button>
+      <button class="btn sm" id="tabActions" onclick="switchLogTab('actions')">清理/迁移审计日志</button>
+    </div>
+    <div class="log-box" id="logBox"></div>
+  </div>
+
+  <!-- AI 模型可视化配置弹窗 -->
+  <div class="modal-mask" id="aiModal" onclick="if(event.target===this) closeModal('aiModal')">
+    <div class="modal" style="width:min(620px, 94vw);">
+      <div class="modal-header">
+        <h3>⚙️ AI「深度思考」模型设置（可选，不开启则全程 0 Token）</h3>
+        <button class="btn sm" onclick="closeModal('aiModal')">✕ 关闭</button>
+      </div>
+      <div class="modal-content" style="display:flex; flex-direction:column; gap:12px; font-size:13px;">
+        <div class="muted">快速填充常用平台预设：</div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn xs" onclick="applyAiPreset('bailian')">阿里云百炼 (qwen-plus)</button>
+          <button class="btn xs" onclick="applyAiPreset('deepseek')">DeepSeek (deepseek-chat)</button>
+          <button class="btn xs" onclick="applyAiPreset('ollama')">本地 Ollama (免费离线)</button>
+        </div>
+        <label style="display:inline-flex; align-items:center; gap:8px; cursor:pointer;">
+          <input type="checkbox" id="aiEnabled" style="accent-color:#2563eb;" />
+          <b>启用 AI 深度思考（仅在点击「深度思考」时按需消耗少量 Token）</b>
+        </label>
+        <div>
+          <label class="muted">接口地址 (api_base)：</label><br/>
+          <input type="text" id="aiBase" style="width:100%; margin-top:4px;" />
+        </div>
+        <div>
+          <label class="muted">模型名称 (model)：</label><br/>
+          <input type="text" id="aiModel" style="width:100%; margin-top:4px;" />
+        </div>
+        <div>
+          <label class="muted">临时 API Key（仅存在本次运行内存中，<b>绝不写入 config.json</b>，防泄露）：</label><br/>
+          <input type="password" id="aiKey" placeholder="留空表示保持当前内存/环境变量中的 Key" style="width:100%; margin-top:4px; padding:7px 11px; border-radius:8px; border:1px solid var(--border); background:var(--surface-2); color:var(--text);" />
+          <div class="muted" id="aiKeyStatus" style="margin-top:4px;"></div>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn" onclick="closeModal('aiModal')">取消</button>
+        <button class="btn primary" onclick="saveAiSettings()">保存设置</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 深度思考/钻取弹窗 -->
+  <div class="modal-mask" id="inspectModal" onclick="if(event.target===this) closeModal('inspectModal')">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>目录深度钻取与线索串联思考</h3>
+        <button class="btn sm" onclick="closeModal('inspectModal')">✕ 关闭 (ESC)</button>
+      </div>
+      <div class="modal-content">
+        <div id="inspectBody" style="font-size:13px;"></div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn primary" onclick="closeModal('inspectModal')">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 批量清理预览/确认弹窗 -->
+  <div class="modal-mask" id="cleanupModal" onclick="if(event.target===this) closeModal('cleanupModal')">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>批量安全清理预览（仅移入 Windows 回收站）</h3>
+        <button class="btn sm" onclick="closeModal('cleanupModal')">✕ 关闭</button>
+      </div>
+      <div class="modal-content">
+        <div id="cleanupSummary" style="margin-bottom:12px;"></div>
+        <div id="cleanupDetails" class="log-box" style="max-height:320px;"></div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn" onclick="closeModal('cleanupModal')">取消</button>
+        <button class="btn solid-danger" id="btnConfirmRecycle" onclick="executeBatchCleanup()">确认移入回收站</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 无痛迁移弹窗（内置可视化文件夹选择器） -->
+  <div class="modal-mask" id="migrateModal" onclick="if(event.target===this) closeModal('migrateModal')">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>无痛迁移目录（可视化选择目标盘与文件夹）</h3>
+        <button class="btn sm" onclick="closeModal('migrateModal')">✕ 关闭</button>
+      </div>
+      <div class="modal-content">
+        <div id="migrateSourceInfo" style="margin-bottom:12px; font-size:13px;"></div>
+
+        <div class="muted" style="margin-bottom:6px;">推荐目标位置（点击即可选用，不需要手敲路径）：</div>
+        <div class="quick-targets" id="quickTargets"></div>
+
+        <div class="browser-bar">
+          <button class="btn xs" onclick="browseFolder('')">💽 全部磁盘</button>
+          <button class="btn xs" id="btnBrowserUp" onclick="browseUp()" disabled>⬆ 上一级</button>
+          <span class="path-code" id="browserCurrentPath" style="font-size:12px; flex:1;">全部磁盘</span>
+          <button class="btn xs primary" id="btnBrowserNewDir" onclick="createNewFolderHere()" disabled>+ 新建文件夹</button>
+          <button class="btn xs" id="btnUseCurrentDir" onclick="useCurrentBrowsedDir()" disabled>✓ 选定当前目录</button>
+        </div>
+        <div class="browser-list" id="browserList"></div>
+
+        <div style="margin-top:12px;">
+          <label class="muted">已选目标根目录（最终会在此目录下自动创建同名子文件夹，禁止放在本工具项目目录内）：</label><br />
+          <input type="text" id="migrateTargetInput" placeholder="在上方点击文件夹选择，或直接点推荐按钮" style="width:100%; margin-top:5px;" />
+        </div>
+        <div id="migratePreviewBox" style="margin-top:10px; font-size:13px;"></div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn" onclick="closeModal('migrateModal')">取消</button>
+        <button class="btn" onclick="runMigrate(true)">先预览 (Dry-Run)</button>
+        <button class="btn primary" id="btnConfirmMigrate" onclick="runMigrate(false)" disabled>确认执行迁移</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let currentLabel = "all";
+    let labelMeta = {};
+    let currentItems = [];
+    let currentDrives = [];
+    let selectedIds = new Set();
+    let currentLogTab = "duplicates";
+    let cachedLogs = { events: [], actions: [], large_files: [], blackholes: [], duplicates: { groups: [] } };
+    let migratingPathId = null;
+    let lastInspectPathId = null;
+    let scanPollTimer = null;
+    let browserCurrent = "";
+    let browserParent = "";
+
+    const BADGE_PALETTE = {
+      system_core: { bg: "#fee2e2", fg: "#b91c1c" },
+      active_app: { bg: "#e2e8f0", fg: "#334155" },
+      rebuildable_cache: { bg: "#dcfce7", fg: "#15803d" },
+      orphan_residue: { bg: "#ffedd5", fg: "#c2410c" },
+      installer: { bg: "#fef9c3", fg: "#a16207" },
+      user_asset: { bg: "#dbeafe", fg: "#1d4ed8" },
+      pending: { bg: "#f3e8ff", fg: "#7e22ce" },
+    };
+
+    const I18N = {
+      zh: {
+        title: "全盘线索链管理控制台",
+        sub: "0 Token 证据链 · 7 类智能标注（含「待定」保护池） · 场景化删除影响 · 可视化无痛迁移",
+        fullScan: "首次全盘精确建档",
+        quickScan: "快速扫描",
+        watcherOff: "🛡️ 开启 24h 守护",
+        aiSettings: "⚙️ AI 设置",
+        refresh: "刷新",
+        exit: "⏹ 退出",
+        guideTitle: "👋 新手 3 步上手指南（全部操作仅移入回收站，安全可还原）",
+        guideHide: "我知道了，隐藏",
+        selectAll: "全选可清理项",
+        searchPh: "搜索路径、软件名、用途、删除影响...",
+        previewCleanup: "预览批量清理计划 (Dry-Run)",
+        tabDup: "👯 跨盘重复大文件",
+        tabLarge: "超大单文件 (>200MB)",
+        tabBlack: "隐形空间黑洞",
+        tabEvents: "线索事件流",
+        tabActions: "清理/迁移审计日志",
+        allDrives: "全部盘符",
+      },
+      en: {
+        title: "Disk Lineage Agent Console",
+        sub: "0-Token Evidence Graph · 7-Class Tagging (with Pending Pool) · Delete Impact · Visual Migration",
+        fullScan: "Full Exact Baseline Scan",
+        quickScan: "Quick Scan",
+        watcherOff: "🛡️ Start 24h Guardian",
+        aiSettings: "⚙️ AI Settings",
+        refresh: "Refresh",
+        exit: "⏹ Exit",
+        guideTitle: "👋 3-Step Quick Guide (All deletions safely go to Windows Recycle Bin)",
+        guideHide: "Got it, hide",
+        selectAll: "Select all cleanable",
+        searchPh: "Search path, app, purpose, delete impact...",
+        previewCleanup: "Preview Batch Cleanup (Dry-Run)",
+        tabDup: "👯 Cross-Drive Duplicates",
+        tabLarge: "Large Files (>200MB)",
+        tabBlack: "Hidden Space Blackholes",
+        tabEvents: "Lineage Events",
+        tabActions: "Action Audit Log",
+        allDrives: "All Drives",
+      },
+    };
+    const LABEL_EN = {
+      system_core: "System Core",
+      active_app: "Active App",
+      rebuildable_cache: "Rebuildable Cache",
+      orphan_residue: "Orphan Residue",
+      installer: "Installer / Archive",
+      user_asset: "User Asset",
+      pending: "Pending",
+    };
+    const PRIVACY_MASK = new URLSearchParams(location.search).get("privacy") === "1";
+    let currentLang = "zh";
+    try { currentLang = localStorage.getItem("dla_lang") || "zh"; } catch (e) {}
+
+    function maskPath(s) {
+      if (!PRIVACY_MASK) return String(s);
+      return String(s).replace(/C:\\Users\\[^\\]+/gi, "C:\\Users\\User");
+    }
+
+    function applyLanguage() {
+      const t = I18N[currentLang] || I18N.zh;
+      document.querySelector("header h1").textContent = t.title;
+      document.querySelector("header .sub").textContent = t.sub;
+      document.getElementById("btnFullScan").textContent = t.fullScan;
+      document.getElementById("btnQuickScan").textContent = t.quickScan;
+      document.getElementById("btnAiSettings").textContent = t.aiSettings;
+      document.getElementById("btnRefresh").textContent = t.refresh;
+      document.getElementById("btnExit").textContent = t.exit;
+      document.getElementById("btnLang").textContent = currentLang === "zh" ? "🌐 EN" : "🌐 中文";
+      const isDark = document.body.classList.contains("dark");
+      document.getElementById("btnTheme").textContent = currentLang === "en"
+        ? (isDark ? "☀️ Light" : "🌙 Dark")
+        : (isDark ? "☀️ 浅色" : "🌙 深色");
+      document.getElementById("searchInput").placeholder = t.searchPh;
+      document.getElementById("btnPreviewCleanup").textContent = t.previewCleanup;
+      document.getElementById("tabDuplicates").textContent = t.tabDup;
+      document.getElementById("tabLargeFiles").textContent = t.tabLarge;
+      document.getElementById("tabBlackholes").textContent = t.tabBlack;
+      document.getElementById("tabEvents").textContent = t.tabEvents;
+      document.getElementById("tabActions").textContent = t.tabActions;
+      const gTitle = document.querySelector("#guideCard b");
+      if (gTitle) gTitle.textContent = t.guideTitle;
+      const gBtn = document.querySelector("#guideCard button");
+      if (gBtn) gBtn.textContent = t.guideHide;
+      const gSteps = document.getElementById("guideSteps");
+      if (gSteps) {
+        gSteps.innerHTML = currentLang === "en"
+          ? `<div><b>Step 1 · Scan & Index</b>: Click "Full Exact Baseline Scan" or "Quick Scan" to map every drive.</div>
+             <div><b>Step 2 · Safe Cleanup</b>: Check "Rebuildable Cache" or yellow sub-items, verify Delete Impact, then Recycle or Migrate.</div>
+             <div><b>Step 3 · 24h Guardian</b>: Click "🛡️ Start 24h Guardian" for 0-token download & Pending pool protection.</div>`
+          : `<div><b>第 1 步 · 扫描建档</b>：点右上角「首次全盘精确建档」或「快速扫描」，看清各盘每一块空间去向。</div>
+             <div><b>第 2 步 · 放心瘦身</b>：先点下方「可重建缓存」标签或留意黄色「精准清理子项」，看清「删除影响」后一键移入回收站或迁移。</div>
+             <div><b>第 3 步 · 长期接管</b>：点右上角「🛡️ 开启 24h 守护」，0 Token 自动监听下载与新建文件，以后不用再操心。</div>`;
+      }
+      const chkLabel = document.getElementById("chkAll")?.parentElement;
+      if (chkLabel && chkLabel.lastChild) chkLabel.lastChild.textContent = " " + t.selectAll;
+      const sortSel = document.getElementById("sortMode");
+      if (sortSel && sortSel.options.length >= 2) {
+        sortSel.options[0].textContent = currentLang === "en" ? "Actionable & Redundant First" : "优先显示可清理/含冗余项";
+        sortSel.options[1].textContent = currentLang === "en" ? "Sort by Size (Desc)" : "按占用体积降序";
+      }
+    }
+
+    function toggleLang() {
+      currentLang = currentLang === "zh" ? "en" : "zh";
+      try { localStorage.setItem("dla_lang", currentLang); } catch (e) {}
+      applyLanguage();
+      refreshAll();
+    }
+
+    function toggleTheme() {
+      document.body.classList.toggle("dark");
+      applyLanguage();
+    }
+
+    async function api(url, opts = {}) {
+      const res = await fetch(url, opts);
+      return await res.json();
+    }
+
+    function escapeHtml(s) {
+      return maskPath(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+
+    async function loadOverview() {
+      const data = await api("/api/overview");
+      labelMeta = data.label_meta || {};
+      currentDrives = data.drives || [];
+      cachedLogs.large_files = data.large_files || [];
+      cachedLogs.blackholes = data.blackholes || [];
+      cachedLogs.duplicates = data.duplicates || { group_count: 0, total_wasted_human: "0 B", groups: [] };
+      const recon = data.reconciliation || {};
+      const base = data.baseline_status || {};
+
+      const isEn = currentLang === "en";
+      // 动态填充全部盘符筛选（支持 C/D/E/F/G... 任意多盘）
+      const drvSel = document.getElementById("driveFilter");
+      if (drvSel) {
+        const prevVal = drvSel.value || "all";
+        drvSel.innerHTML = `<option value="all">${isEn ? "All Drives" : "全部盘符"}</option>` +
+          currentDrives.map(d => `<option value="${escapeHtml(d.drive)}">${isEn ? `${escapeHtml(d.drive)} Drive Only` : `仅 ${escapeHtml(d.drive)} 盘`}</option>`).join("");
+        drvSel.value = Array.from(drvSel.options).some(o => o.value === prevVal) ? prevVal : "all";
+      }
+
+      const drivesBox = document.getElementById("drivesBox");
+      drivesBox.innerHTML = currentDrives.map(d => {
+        const barColor = d.used_pct >= 90 ? "#dc2626" : (d.used_pct >= 75 ? "#d97706" : "#2563eb");
+        const r = recon[d.drive];
+        const reconHtml = r
+          ? `<div class="recon-box">
+               <div>${isEn ? "Reconciliation: Accounted" : "空间对账：已归因"} <b>${r.accounted_human}</b> (${r.accounted_pct}%) · ${isEn ? "Uncounted/Protected" : "未计入/权限受限"} <b>${r.uncounted_human}</b></div>
+               <div style="font-size:11px; color:var(--text-3); margin-top:2px;">${isEn ? "Uncounted space includes System Volume Information, WindowsApps, Recycle Bin, or small files." : escapeHtml(r.note || "")}</div>
+             </div>`
+          : `<div class="recon-box">${isEn ? "Run Full Exact Baseline Scan for complete space reconciliation." : "尚未完成首次精确建档，点右上角「首次全盘精确建档」可完成空间对账。"}</div>`;
+        const baseBadge = base.completed
+          ? `<span class="badge" style="background:#dcfce7; color:#15803d;">${isEn ? "Exact Baseline" : "已精确建档"}</span>`
+          : `<span class="badge" style="background:#fef3c7; color:#b45309;">${isEn ? "Quick Mode" : "快速模式"}</span>`;
+        return `
+          <div class="card">
+            <div class="drive-top">
+              <div class="drive-name">${isEn ? "Local Disk" : "本地磁盘"} ${d.drive} ${baseBadge}</div>
+              <div class="drive-pct" style="color:${barColor}">${d.used_pct}%</div>
+            </div>
+            <div class="bar"><div style="width:${d.used_pct}%; background:${barColor};"></div></div>
+            <div class="drive-meta">
+              <span>${isEn ? "Used" : "已用"} ${d.used_human} / ${d.total_human}</span>
+              <span>${isEn ? "Free" : "剩余"} <b>${d.free_human}</b></span>
+            </div>
+            ${reconHtml}
+          </div>
+        `;
+      }).join("");
+
+      const pillsBox = document.getElementById("labelPills");
+      const counts = data.label_counts || {};
+      const allCount = data.stats?.paths || 0;
+      const allText = currentLang === "en" ? `All (${allCount})` : `全部 (${allCount})`;
+      let html = `<div class="pill ${currentLabel === 'all' ? 'active' : ''}" onclick="setLabel('all')">${allText}</div>`;
+      for (const [key, meta] of Object.entries(labelMeta)) {
+        const c = counts[key]?.count || 0;
+        const sz = counts[key]?.total_human || "0 B";
+        const lblName = currentLang === "en" ? (LABEL_EN[key] || meta.zh) : meta.zh;
+        html += `
+          <div class="pill ${currentLabel === key ? 'active' : ''}" onclick="setLabel('${key}')" title="${escapeHtml(meta.desc || '')}">
+            <span class="dot" style="background:${meta.color}"></span>
+            <span>${escapeHtml(lblName)}</span>
+            <span style="color:var(--text-3); font-size:12px;">${c} · ${sz}</span>
+          </div>
+        `;
+      }
+      pillsBox.innerHTML = html;
+    }
+
+    function setLabel(lbl) {
+      currentLabel = lbl;
+      selectedIds.clear();
+      loadOverview();
+      loadPaths();
+    }
+
+    async function loadPaths() {
+      const q = encodeURIComponent(document.getElementById("searchInput").value.trim());
+      const drive = encodeURIComponent(document.getElementById("driveFilter").value);
+      const data = await api(`/api/paths?label=${encodeURIComponent(currentLabel)}&drive=${drive}&q=${q}&lang=${encodeURIComponent(currentLang)}`);
+      currentItems = data.items || [];
+      renderPaths();
+    }
+
+    function renderPaths() {
+      const container = document.getElementById("pathsList");
+      if (!currentItems.length) {
+        container.innerHTML = `<div class="card muted" style="text-align:center; padding:36px;">当前筛选条件下暂无记录。</div>`;
+        updateSelectedUI();
+        return;
+      }
+
+      const sortMode = document.getElementById("sortMode")?.value || "actionable";
+      const displayItems = [...currentItems];
+      if (sortMode === "actionable") {
+        displayItems.sort((a, b) => {
+          const scoreA = (a.cleanup_allowed ? 2 : 0) + ((a.sub_actions && a.sub_actions.length) ? 1 : 0);
+          const scoreB = (b.cleanup_allowed ? 2 : 0) + ((b.sub_actions && b.sub_actions.length) ? 1 : 0);
+          if (scoreB !== scoreA) return scoreB - scoreA;
+          return (b.size_bytes || 0) - (a.size_bytes || 0);
+        });
+      }
+
+      const isEn = currentLang === "en";
+      container.innerHTML = displayItems.map(item => {
+        const disabledAttr = item.cleanup_allowed ? "" : "disabled title='Protected label (System Core / Active App / User Asset / Pending)'";
+        const checkedAttr = selectedIds.has(item.id) ? "checked" : "";
+        const selectedCls = selectedIds.has(item.id) ? "selected" : "";
+        const pal = BADGE_PALETTE[item.label] || { bg: "#e2e8f0", fg: "#334155" };
+        const badgeText = isEn ? (LABEL_EN[item.label] || item.label_zh) : item.label_zh;
+        const options = Object.entries(labelMeta).map(([k, m]) =>
+          `<option value="${k}" ${item.label === k ? "selected" : ""}>${escapeHtml(isEn ? (LABEL_EN[k] || m.zh) : m.zh)}</option>`
+        ).join("");
+        const confirmedTag = item.user_confirmed ? `<span style="font-size:11px; color:var(--success);">${isEn ? "✓ Locked" : "✓ 已锁定"}</span>` : "";
+        const migratedTag = item.action_status === "migrated"
+          ? `<span class="badge" style="background:#dcfce7; color:#15803d;">${isEn ? "✓ Migrated" : "✓ 已迁移"}</span>`
+          : "";
+
+        const directRecycleBtn = item.cleanup_allowed
+          ? `<button class="btn sm danger" onclick="recycleSingleRow(${item.id})">${isEn ? "Recycle Bin" : "移入回收站"}</button>`
+          : ``;
+        const migrateBtn = (!item.is_reparse_point && item.label !== "system_core")
+          ? `<button class="btn sm" onclick="openMigrate(${item.id})">${isEn ? "Migrate" : "迁移到其他盘"}</button>`
+          : ``;
+        const inspectBtn = `<button class="btn sm" onclick="openInspect(${item.id})">${isEn ? "Deep Inspect" : "深度思考"}</button>`;
+
+        const isSafeImpact = ["rebuildable_cache", "installer"].includes(item.label);
+        const subTitle = isEn
+          ? "Actionable sub-items detected (safe to clean without touching main app):"
+          : "检测到可直接精准清理的子项（不影响软件主体，点击即移入回收站）：";
+        const subActionsHtml = (item.sub_actions && item.sub_actions.length)
+          ? `<div class="sub-actions-strip">
+               <div class="sub-actions-title">${subTitle}</div>
+               ${item.sub_actions.map(sa => `
+                 <div class="sub-action-row">
+                   <div style="font-size:12.5px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                     <span class="badge" style="background:${sa.kind === 'redundant_version' ? '#ffedd5; color:#c2410c' : '#dcfce7; color:#15803d'};">${escapeHtml(sa.kind_zh)}</span>
+                     <b>${escapeHtml(sa.name)}</b>
+                     <span class="muted">(${escapeHtml(sa.size_human)})</span>
+                   </div>
+                   <button class="btn xs danger"
+                     data-path="${escapeHtml(sa.path)}"
+                     data-impact="${escapeHtml(sa.impact || '')}"
+                     onclick="recycleSubpath(this.dataset.path, this.dataset.impact)">${isEn ? "Recycle Bin" : "移入回收站"}</button>
+                 </div>
+               `).join("")}
+             </div>`
+          : "";
+
+        return `
+          <div class="item-card ${selectedCls}">
+            <div class="item-head">
+              <div class="item-head-left">
+                <input type="checkbox" class="item-chk" ${disabledAttr} ${checkedAttr} onchange="toggleOne(${item.id}, this.checked)" />
+                <div class="item-title-block">
+                  <div class="item-path-row">
+                    <span class="badge" style="background:${pal.bg}; color:${pal.fg};">${escapeHtml(badgeText)}</span>
+                    ${migratedTag}
+                    <span class="item-size">${item.size_human}</span>
+                    <span class="path-code">${escapeHtml(item.path)}</span>
+                  </div>
+                  <div class="item-entity"><b>${escapeHtml(item.what_is_it || item.entity_name || "")}</b> · ${escapeHtml(item.purpose || "")}</div>
+                </div>
+              </div>
+              <div class="item-head-right">
+                ${confirmedTag}
+                <select class="label-select" onchange="changeLabel(${item.id}, this.value)" title="Relabel & Lock">${options}</select>
+                ${directRecycleBtn}
+                ${inspectBtn}
+                ${migrateBtn}
+              </div>
+            </div>
+
+            <div class="item-body">
+              <div>
+                <div class="note-strip ${isSafeImpact ? 'safe' : 'caution'}">
+                  <b>${isEn ? "Delete Impact:" : "删除影响："}</b> ${escapeHtml(item.delete_impact || "-")}
+                </div>
+              </div>
+              <div>
+                <div class="note-strip advice">
+                  <b>${isEn ? "Recommendation:" : "建议动作："}</b> ${escapeHtml(item.recommendation || "-")}
+                </div>
+                <div class="evidence-line"><b>${isEn ? "Evidence:" : "线索证据："}</b> ${escapeHtml(item.evidence || "-")}</div>
+              </div>
+            </div>
+
+            ${subActionsHtml}
+          </div>
+        `;
+      }).join("");
+      updateSelectedUI();
+    }
+
+    function toggleOne(id, checked) {
+      if (checked) selectedIds.add(id);
+      else selectedIds.delete(id);
+      renderPaths();
+    }
+
+    function toggleSelectAll(master) {
+      selectedIds.clear();
+      if (master.checked) {
+        currentItems.filter(i => i.cleanup_allowed).forEach(i => selectedIds.add(i.id));
+      }
+      renderPaths();
+    }
+
+    function updateSelectedUI() {
+      const cnt = selectedIds.size;
+      document.getElementById("selectedInfo").textContent = currentLang === "en"
+        ? `Selected ${cnt} cleanable`
+        : `已勾选 ${cnt} 项可清理目标`;
+      document.getElementById("btnPreviewCleanup").disabled = cnt === 0;
+    }
+
+    async function changeLabel(pathId, newLabel) {
+      await api("/api/label", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path_id: pathId, label: newLabel }),
+      });
+      selectedIds.delete(pathId);
+      await refreshAll();
+    }
+
+    async function recycleSingleRow(pathId) {
+      const item = currentItems.find(i => i.id === pathId);
+      if (!item) return;
+      const preview = await api("/api/cleanup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path_ids: [pathId], dry_run: true }),
+      });
+      if (preview.eligible_or_done === 0) {
+        alert("已拦截：" + (preview.results?.[0]?.message || "当前项受保护，无法直接清理"));
+        return;
+      }
+      const confirmMsg =
+        `即将安全移入 Windows 回收站：\n` +
+        `• 路径：${item.path}\n` +
+        `• 预计释放：${item.size_human}\n\n` +
+        `删除会带来的影响：\n${item.delete_impact || "移入回收站后可随时还原。"}\n\n` +
+        `确认继续移入回收站吗？`;
+      if (!confirm(confirmMsg)) return;
+      const done = await api("/api/cleanup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path_ids: [pathId], dry_run: false }),
+      });
+      alert(done.results?.[0]?.message || "操作完成");
+      selectedIds.delete(pathId);
+      await refreshAll();
+    }
+
+    async function previewBatchCleanup() {
+      const ids = Array.from(selectedIds);
+      const res = await api("/api/cleanup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path_ids: ids, dry_run: true }),
+      });
+      document.getElementById("cleanupSummary").innerHTML =
+        `共选中 <b>${res.requested}</b> 项，通过护栏校验 <b>${res.eligible_or_done}</b> 项，预计安全释放 <b style="color:var(--success)">${res.total_reclaim_human}</b>（全部移入回收站，可随时还原）。`;
+      document.getElementById("cleanupDetails").innerHTML = (res.results || []).map(r => {
+        const it = currentItems.find(x => x.id === r.id);
+        const imp = it?.delete_impact ? `<div style="color:var(--danger); font-size:12px; margin-top:2px;">删除影响：${escapeHtml(it.delete_impact)}</div>` : "";
+        return `<div class="log-row"><b>[${r.status}]</b> ${r.size_human} · <span class="path-code">${escapeHtml(r.path)}</span><div class="muted">${escapeHtml(r.message)}</div>${imp}</div>`;
+      }).join("");
+      document.getElementById("btnConfirmRecycle").disabled = res.eligible_or_done === 0;
+      document.getElementById("cleanupModal").classList.add("show");
+    }
+
+    async function executeBatchCleanup() {
+      const btn = document.getElementById("btnConfirmRecycle");
+      btn.disabled = true;
+      btn.textContent = "正在移入回收站...";
+      try {
+        const res = await api("/api/cleanup", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ path_ids: Array.from(selectedIds), dry_run: false }),
+        });
+        alert(`清理完成：成功移入回收站 ${res.eligible_or_done} 项（释放约 ${res.total_reclaim_human}），跳过/失败 ${res.blocked_or_failed} 项。`);
+        selectedIds.clear();
+        closeModal("cleanupModal");
+        await refreshAll();
+      } finally {
+        btn.textContent = "确认移入回收站";
+        btn.disabled = false;
+      }
+    }
+
+    async function openInspect(pathId) {
+      lastInspectPathId = pathId;
+      const box = document.getElementById("inspectBody");
+      box.innerHTML = `<div class="muted">正在钻取内部 2 层结构并串联全盘线索...</div>`;
+      document.getElementById("inspectModal").classList.add("show");
+      try {
+        const res = await api("/api/inspect", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ path_id: pathId }),
+        });
+        if (!res.ok) {
+          box.innerHTML = `<div style="color:var(--danger)">${escapeHtml(res.message || "钻取失败")}</div>`;
+          return;
+        }
+        const reasonsHtml = (res.local_reasoning || []).map(r => `<div style="margin:6px 0;">${escapeHtml(r)}</div>`).join("");
+        const llmHtml = res.llm_analysis
+          ? `<div style="margin-top:10px; padding:10px; background:var(--surface); border:1px solid var(--border); border-radius:8px; white-space:pre-wrap;"><b>🤖 AI 深度分析（${escapeHtml(res.llm_status || "已启用")}）：</b>\n${escapeHtml(res.llm_analysis)}</div>`
+          : (res.llm_status && res.llm_status !== "disabled"
+              ? `<div style="margin-top:8px; color:var(--danger); font-size:12px;">⚠️ ${escapeHtml(res.llm_status)}</div>`
+              : `<div class="muted" style="margin-top:6px;">提示：当前为 0-Token 本地推理模式；如需对疑难目录启用大模型分析，可在 config.json 中将 llm.enabled 设为 true 并配置 API Key（支持 DeepSeek / OpenAI / Ollama）。</div>`);
+        const relHtml = (res.related_paths || []).length
+          ? res.related_paths.map(r => `<div class="log-row"><span class="path-code">${escapeHtml(r.path)}</span> <span class="muted">(${escapeHtml(r.label_zh)} · ${r.size_human})</span></div>`).join("")
+          : `<div class="muted">未发现其他跨目录关联路径</div>`;
+        const treeHtml = (res.tree || []).length
+          ? res.tree.map(t => {
+              let tagHtml = "";
+              if (t.sub_tag === "active_version") tagHtml = `<span class="badge" style="background:#dbeafe; color:#1d4ed8; margin-left:6px;">${escapeHtml(t.sub_tag_zh)}</span>`;
+              else if (t.sub_tag === "redundant_version") tagHtml = `<span class="badge" style="background:#ffedd5; color:#c2410c; margin-left:6px;">${escapeHtml(t.sub_tag_zh)}</span>`;
+              else if (t.sub_tag === "sub_cache") tagHtml = `<span class="badge" style="background:#dcfce7; color:#15803d; margin-left:6px;">${escapeHtml(t.sub_tag_zh)}</span>`;
+              const subBtn = t.can_recycle_sub
+                ? `<button class="btn xs danger" style="margin-left:8px;" data-path="${escapeHtml(t.full_path)}" onclick="recycleSubpath(this.dataset.path)">移入回收站</button>`
+                : "";
+              return `<div class="log-row" style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                <div>
+                  <b>${t.is_dir ? "📁" : "📄"} ${escapeHtml(t.name)}</b> (${t.size_human})${tagHtml}
+                  ${t.children_preview?.length ? `<div class="muted">→ ${escapeHtml(t.children_preview.join(", "))}</div>` : ""}
+                </div>
+                <div style="flex-shrink:0;">${subBtn}</div>
+              </div>`;
+            }).join("")
+          : `<div class="muted">无子项或为单个文件</div>`;
+
+        box.innerHTML = `
+          <div style="margin-bottom:12px;">
+            <div class="path-code">${escapeHtml(res.path)}</div>
+            <div class="muted">当前标注: <b>${escapeHtml(res.label_zh)}</b> · 占用: <b>${res.size_human}</b></div>
+          </div>
+          <div class="note-strip advice" style="margin-bottom:14px;">
+            <b>线索链推理结论：</b>
+            ${reasonsHtml}
+            ${llmHtml}
+          </div>
+          <div style="margin-bottom:14px;">
+            <b>全盘横向关联路径：</b>
+            <div class="log-box" style="max-height:130px; margin-top:6px;">${relHtml}</div>
+          </div>
+          <div>
+            <b>内部 2 层结构预览（按体积降序，冗余版本/缓存子目录支持精准清理）：</b>
+            <div class="log-box" style="max-height:220px; margin-top:6px;">${treeHtml}</div>
+          </div>
+        `;
+      } catch (err) {
+        box.innerHTML = `<div style="color:var(--danger)">加载深度钻取失败: ${escapeHtml(err?.message || String(err))}</div>`;
+      }
+    }
+
+    async function recycleSubpath(fullPath, impactText = "") {
+      const preview = await api("/api/recycle_subpath", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: fullPath, dry_run: true }),
+      });
+      if (!preview.ok) {
+        alert("已拦截: " + preview.message);
+        return;
+      }
+      const impactBlock = impactText
+        ? `\n\n删除会带来的影响：\n${impactText}`
+        : `\n\n删除会带来的影响：\n仅移入 Windows 回收站，不影响同级其他活跃版本或软件本体，可随时从回收站还原。`;
+      if (!confirm(preview.message + impactBlock + "\n\n确认移入 Windows 回收站吗？")) return;
+      const done = await api("/api/recycle_subpath", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: fullPath, dry_run: false }),
+      });
+      alert(done.message);
+      if (done.ok) {
+        await refreshAll();
+        if (lastInspectPathId && document.getElementById("inspectModal").classList.contains("show")) {
+          await openInspect(lastInspectPathId);
+        }
+      }
+    }
+
+    /* Visual Folder Browser for Migration */
+    async function openMigrate(pathId) {
+      migratingPathId = pathId;
+      const item = currentItems.find(i => i.id === pathId);
+      document.getElementById("migrateSourceInfo").innerHTML =
+        `<b>待迁移源目录：</b><span class="path-code">${escapeHtml(item.path)}</span> <span class="muted">(${item.size_human})</span>`;
+      document.getElementById("migrateTargetInput").value = "";
+      document.getElementById("migratePreviewBox").textContent = "请在下方直接点选目标文件夹（或点推荐按钮），再点「先预览 (Dry-Run)」。";
+      document.getElementById("migratePreviewBox").style.color = "var(--text-2)";
+      document.getElementById("btnConfirmMigrate").disabled = true;
+
+      // 生成一键推荐目标盘按钮（排除源目录所在盘，支持任意多盘）
+      const otherDrives = currentDrives.filter(d => d.drive !== item.drive);
+      const qtBox = document.getElementById("quickTargets");
+      if (otherDrives.length) {
+        qtBox.innerHTML = otherDrives.map(d => {
+          const p1 = `${d.drive}\\AppCaches`;
+          const p2 = `${d.drive}\\MigratedData`;
+          return `
+            <button class="btn sm" data-p="${escapeHtml(p1)}" onclick="pickMigrateTarget(this.dataset.p)">⭐ ${escapeHtml(p1)}（剩余 ${d.free_human}）</button>
+            <button class="btn sm" data-p="${escapeHtml(p2)}" onclick="pickMigrateTarget(this.dataset.p)">📁 ${escapeHtml(p2)}</button>
+          `;
+        }).join("");
+        await browseFolder(otherDrives[0].root);
+      } else {
+        qtBox.innerHTML = `<span class="muted">未检测到其他数据分区</span>`;
+        await browseFolder("");
+      }
+
+      document.getElementById("migrateModal").classList.add("show");
+    }
+
+    function pickMigrateTarget(pathStr) {
+      document.getElementById("migrateTargetInput").value = pathStr;
+      document.getElementById("btnConfirmMigrate").disabled = true;
+      runMigrate(true);
+    }
+
+    async function browseFolder(pathStr) {
+      const listBox = document.getElementById("browserList");
+      listBox.innerHTML = `<div class="muted" style="padding:14px;">正在读取文件夹列表...</div>`;
+      const res = await api(`/api/browse?path=${encodeURIComponent(pathStr || "")}`);
+      if (!res.ok) {
+        listBox.innerHTML = `<div style="padding:14px; color:var(--danger)">${escapeHtml(res.message || "无法读取")}</div>`;
+        return;
+      }
+      browserCurrent = res.current || "";
+      browserParent = res.parent || "";
+      document.getElementById("browserCurrentPath").textContent = browserCurrent || "全部磁盘";
+      document.getElementById("btnBrowserUp").disabled = !browserCurrent;
+      document.getElementById("btnBrowserNewDir").disabled = !browserCurrent;
+      document.getElementById("btnUseCurrentDir").disabled = !browserCurrent;
+
+      const items = res.items || [];
+      if (!items.length) {
+        listBox.innerHTML = `<div class="muted" style="padding:14px;">该目录下暂无子文件夹，你可以点「+ 新建文件夹」或直接「✓ 选定当前目录」。</div>`;
+        return;
+      }
+      listBox.innerHTML = items.map(it => {
+        const icon = it.is_drive ? "💽" : "📁";
+        const rightMeta = it.is_drive
+          ? `<span style="display:inline-flex; align-items:center; gap:8px;">
+               <span class="muted">剩余 ${it.free_human}${it.recommended ? " · 推荐" : ""}</span>
+               <button class="btn xs primary" data-p="${escapeHtml(it.path)}" onclick="event.stopPropagation(); pickMigrateTarget(this.dataset.p)">选定此盘</button>
+             </span>`
+          : (it.disabled
+              ? `<span class="muted">${escapeHtml(it.note)}</span>`
+              : `<button class="btn xs" data-p="${escapeHtml(it.path)}" onclick="event.stopPropagation(); pickMigrateTarget(this.dataset.p)">选定此目录</button>`);
+        const clickHandler = it.disabled ? "" : `data-p="${escapeHtml(it.path)}" onclick="browseFolder(this.dataset.p)"`;
+        return `
+          <div class="browser-item ${it.disabled ? 'disabled' : ''}" ${clickHandler}>
+            <span>${icon} <b>${escapeHtml(it.name)}</b></span>
+            <span>${rightMeta}</span>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function browseUp() {
+      browseFolder(browserParent || "");
+    }
+
+    function useCurrentBrowsedDir() {
+      if (browserCurrent) pickMigrateTarget(browserCurrent);
+    }
+
+    async function createNewFolderHere() {
+      if (!browserCurrent) return;
+      const name = prompt(`在 ${browserCurrent} 下新建文件夹名称（例如 AppCaches）：`, "AppCaches");
+      if (!name || !name.trim()) return;
+      const res = await api("/api/mkdir", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ parent: browserCurrent, name: name.trim() }),
+      });
+      if (!res.ok) {
+        alert(res.message || "创建失败");
+        return;
+      }
+      await browseFolder(browserCurrent);
+      pickMigrateTarget(res.path);
+    }
+
+    async function runMigrate(dryRun) {
+      const targetBase = document.getElementById("migrateTargetInput").value.trim();
+      if (!targetBase) {
+        alert("请先在上方文件夹列表里点选目标目录，或点推荐按钮。");
+        return;
+      }
+      const res = await api("/api/migrate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path_id: migratingPathId, target_base_dir: targetBase, dry_run: dryRun }),
+      });
+      const box = document.getElementById("migratePreviewBox");
+      box.style.color = res.ok ? "var(--success)" : "var(--danger)";
+      box.textContent = res.message;
+      if (dryRun) {
+        document.getElementById("btnConfirmMigrate").disabled = !res.ok;
+      } else if (res.ok) {
+        alert(res.message);
+        closeModal("migrateModal");
+        await refreshAll();
+      }
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).classList.remove("show");
+    }
+
+    async function openAiSettings() {
+      const st = await api("/api/settings/llm");
+      document.getElementById("aiEnabled").checked = !!st.enabled;
+      document.getElementById("aiBase").value = st.api_base || "";
+      document.getElementById("aiModel").value = st.model || "";
+      document.getElementById("aiKey").value = "";
+      document.getElementById("aiKeyStatus").textContent = st.has_key
+        ? "✓ 当前已检测到可用 API Key（来自内存或环境变量）"
+        : "当前尚未设置 API Key（使用本地 Ollama 时可留空）";
+      document.getElementById("aiModal").classList.add("show");
+    }
+
+    function applyAiPreset(kind) {
+      document.getElementById("aiEnabled").checked = true;
+      if (kind === "bailian") {
+        document.getElementById("aiBase").value = "https://dashscope.aliyuncs.com/compatible-mode/v1";
+        document.getElementById("aiModel").value = "qwen-plus";
+      } else if (kind === "deepseek") {
+        document.getElementById("aiBase").value = "https://api.deepseek.com/v1";
+        document.getElementById("aiModel").value = "deepseek-chat";
+      } else if (kind === "ollama") {
+        document.getElementById("aiBase").value = "http://127.0.0.1:11434/v1";
+        document.getElementById("aiModel").value = "qwen2.5:7b";
+      }
+    }
+
+    async function saveAiSettings() {
+      const res = await api("/api/settings/llm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          enabled: document.getElementById("aiEnabled").checked,
+          api_base: document.getElementById("aiBase").value.trim(),
+          model: document.getElementById("aiModel").value.trim(),
+          api_key: document.getElementById("aiKey").value.trim(),
+        }),
+      });
+      alert(res.message || "已保存");
+      closeModal("aiModal");
+    }
+
+    async function shutdownApp() {
+      if (!confirm("确定要安全停止 24h 守护哨兵并退出控制台吗？")) return;
+      await api("/api/shutdown", { method: "POST" });
+      document.body.innerHTML = `<div style="max-width:520px; margin:120px auto; text-align:center; padding:32px; background:var(--surface); border:1px solid var(--border); border-radius:14px;">
+        <h2>✓ Disk Lineage Agent 已安全退出</h2>
+        <p class="muted">后台守护与本地服务均已停止，你可以关闭此浏览器标签页了。</p>
+      </div>`;
+    }
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        ["inspectModal", "cleanupModal", "migrateModal", "aiModal"].forEach(closeModal);
+      }
+    });
+
+    async function loadLogs() {
+      const evData = await api("/api/events");
+      cachedLogs.events = evData.events || [];
+      cachedLogs.actions = evData.actions || [];
+      renderLogs();
+    }
+
+    function switchLogTab(tab) {
+      currentLogTab = tab;
+      document.getElementById("tabDuplicates").className = "btn sm " + (tab === "duplicates" ? "primary" : "");
+      document.getElementById("tabLargeFiles").className = "btn sm " + (tab === "large_files" ? "primary" : "");
+      document.getElementById("tabBlackholes").className = "btn sm " + (tab === "blackholes" ? "primary" : "");
+      document.getElementById("tabEvents").className = "btn sm " + (tab === "events" ? "primary" : "");
+      document.getElementById("tabActions").className = "btn sm " + (tab === "actions" ? "primary" : "");
+      renderLogs();
+    }
+
+    async function runDedupScan() {
+      const box = document.getElementById("logBox");
+      box.innerHTML = `<div class="muted" style="padding:12px;">正在执行全盘三级查重（同体积 → 首尾哈希 → 全量 SHA-256），请稍候几秒...</div>`;
+      const res = await api("/api/dedup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ min_size_mb: 30 }),
+      });
+      cachedLogs.duplicates = res;
+      renderLogs();
+    }
+
+    function renderLogs() {
+      const box = document.getElementById("logBox");
+      if (currentLogTab === "duplicates") {
+        const dup = cachedLogs.duplicates || {};
+        const groups = dup.groups || [];
+        const headerHtml = `
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px; padding-bottom:8px; border-bottom:1px solid var(--border);">
+            <div><b>全盘大文件跨盘查重（≥ ${dup.min_size_mb || 30} MB）</b> · 发现 <b>${dup.group_count || 0}</b> 组重复，预计可释放 <b style="color:var(--success)">${dup.total_wasted_human || "0 B"}</b></div>
+            <button class="btn xs primary" onclick="runDedupScan()">🔍 立即扫描重复大文件</button>
+          </div>
+        `;
+        if (!groups.length) {
+          box.innerHTML = headerHtml + `<div class="muted">暂无查重结果，点击右上角「🔍 立即扫描重复大文件」即可快速找出 C/D 盘完全相同的重复文件。</div>`;
+          return;
+        }
+        box.innerHTML = headerHtml + groups.map(g => `
+          <div class="log-row">
+            <div style="margin-bottom:6px;">
+              <b>${escapeHtml(g.file_name)}</b>
+              <span class="muted"> · 单份 ${g.size_human} × ${g.count} 份 · 冗余占用 <b style="color:var(--warn)">${g.wasted_human}</b></span>
+              ${g.is_cross_drive ? `<span class="badge" style="background:#ffedd5; color:#c2410c; margin-left:6px;">跨盘重复 (${g.drives.join(" + ")})</span>` : ""}
+            </div>
+            ${g.files.map(f => `
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:3px 0 3px 12px;">
+                <div style="font-size:12px;">
+                  <span class="badge" style="background:${f.recommend_keep ? '#dcfce7; color:#15803d' : '#fee2e2; color:#b91c1c'};">${escapeHtml(f.role_hint)}</span>
+                  <span class="path-code" style="margin-left:6px;">${escapeHtml(f.path)}</span>
+                </div>
+                ${f.recommend_keep ? "" : `<button class="btn xs danger" data-path="${escapeHtml(f.path)}" onclick="recycleSubpath(this.dataset.path, '该文件在另一位置有 100% 字节级相同的备份副本，移入回收站不会丢失数据。')">移入回收站</button>`}
+              </div>
+            `).join("")}
+          </div>
+        `).join("");
+      } else if (currentLogTab === "large_files") {
+        const hideGames = window._hideGameAssets !== false;
+        const allList = cachedLogs.large_files || [];
+        const list = hideGames ? allList.filter(f => f.category !== "游戏资源包") : allList;
+        const headerHtml = `
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px; padding-bottom:8px; border-bottom:1px solid var(--border);">
+            <div><b>全盘超大单文件（>200MB，已显示 ${list.length} / 共 ${allList.length} 个）</b></div>
+            <label style="font-size:12px; color:var(--text-2); cursor:pointer; display:inline-flex; align-items:center; gap:6px;">
+              <input type="checkbox" ${hideGames ? "checked" : ""} onchange="window._hideGameAssets=this.checked; renderLogs();" style="accent-color:#2563eb;" />
+              隐藏游戏资源包（优先暴露压缩包/镜像/虚拟盘等可清理大文件）
+            </label>
+          </div>
+        `;
+        box.innerHTML = headerHtml + (list.length ? list.map((f, idx) => `
+          <div class="log-row">
+            <b>#${idx + 1}</b> <b style="color:var(--warn)">${f.size_human}</b>
+            · <span class="badge" style="background:var(--surface-3); color:var(--text-2);">${escapeHtml(f.category || "大文件")}</span>
+            · <span class="path-code">${escapeHtml(f.path)}</span>
+            <div class="muted" style="margin-top:3px;">建议：${escapeHtml(f.advice || "-")}</div>
+          </div>
+        `).join("") : `<div class="muted">当前筛选下暂无超大单文件（点右上角「首次全盘精确建档」可采集全盘 >200MB 大文件）。</div>`);
+      } else if (currentLogTab === "blackholes") {
+        const list = cachedLogs.blackholes || [];
+        box.innerHTML = list.length ? list.map(b => `
+          <div class="log-row">
+            <b>${escapeHtml(b.name)}</b> · <b style="color:var(--danger)">${b.size_human}</b>
+            · <span class="path-code">${escapeHtml(b.path)}</span>
+            <div class="muted" style="margin-top:3px;">官方安全建议：${escapeHtml(b.advice || "-")}</div>
+          </div>
+        `).join("") : `<div class="muted">暂无隐形黑洞记录，运行「首次全盘精确建档」后将列出休眠文件、虚拟内存、WinSxS、Windows 更新缓存等大户。</div>`;
+      } else if (currentLogTab === "events") {
+        const list = cachedLogs.events || [];
+        box.innerHTML = list.length ? list.map(e => `
+          <div class="log-row">
+            <b>#${e.id}</b> <span class="muted">[${e.created_at}] [${e.used_llm ? "LLM" : "0-Token"}]</span>
+            <b>${escapeHtml(e.event_type)}</b> · <span class="path-code">${escapeHtml(e.path || e.entity_name || "-")}</span>
+            <div class="muted">${escapeHtml((e.advice || "").split("\n")[0])}</div>
+          </div>
+        `).join("") : `<div class="muted">暂无事件记录</div>`;
+      } else {
+        const list = cachedLogs.actions || [];
+        box.innerHTML = list.length ? list.map(a => `
+          <div class="log-row">
+            <b>#${a.id}</b> <span class="muted">[${a.created_at}]</span>
+            <b>[${escapeHtml(a.action_type)} · ${escapeHtml(a.status)}]</b> ${a.size_human}
+            · <span class="path-code">${escapeHtml(a.source_path)}</span> → ${escapeHtml(a.target_path)}
+            <div class="muted">${escapeHtml(a.message)}</div>
+          </div>
+        `).join("") : `<div class="muted">暂无清理或迁移操作记录</div>`;
+      }
+    }
+
+    async function triggerScan(mode) {
+      if (mode === "full") {
+        const ok = confirm("【首次全盘精确建档】会取消 2 秒采样截断，精确统计 C:\\Windows 与全盘目录及超大单文件 Top 60，首次可能耗时 2~5 分钟（后台运行不卡页面），完成后后续由哨兵实时增量同步。\n\n确认开始吗？");
+        if (!ok) return;
+      }
+      await api("/api/scan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode }),
+      });
+      startPollScanStatus();
+    }
+
+    function startPollScanStatus() {
+      if (scanPollTimer) clearInterval(scanPollTimer);
+      pollScanOnce();
+      scanPollTimer = setInterval(pollScanOnce, 1500);
+    }
+
+    async function pollScanOnce() {
+      const st = await api("/api/scan/status");
+      const banner = document.getElementById("scanBanner");
+      const btnFull = document.getElementById("btnFullScan");
+      const btnQuick = document.getElementById("btnQuickScan");
+      if (st.running) {
+        banner.style.display = "block";
+        btnFull.disabled = true;
+        btnQuick.disabled = true;
+        document.getElementById("scanBannerTitle").textContent =
+          (st.mode === "full" ? "正在执行【首次全盘精确建档】" : "正在执行【快速扫描】") + ` · ${st.stage} (${st.percent}%)`;
+        document.getElementById("scanBannerTime").textContent = `已耗时 ${st.elapsed_sec}s`;
+        document.getElementById("scanBannerBar").style.width = `${Math.max(5, st.percent)}%`;
+        document.getElementById("scanBannerDetail").textContent = st.detail || "";
+      } else {
+        btnFull.disabled = false;
+        btnQuick.disabled = false;
+        if (scanPollTimer) {
+          clearInterval(scanPollTimer);
+          scanPollTimer = null;
+          banner.style.display = "none";
+          if (st.error) {
+            alert("扫描失败: " + st.error);
+          } else if (st.last_result) {
+            await refreshAll();
+          }
+        }
+      }
+    }
+
+    function dismissGuide() {
+      document.getElementById("guideCard").style.display = "none";
+      try { localStorage.setItem("dla_hide_guide", "1"); } catch (e) {}
+    }
+
+    let watcherTickTimer = null;
+    let watcherBaseSeconds = 0;
+    let watcherSyncedAt = 0;
+
+    function formatDuration(sec) {
+      const s = Math.max(0, Math.floor(sec));
+      const hh = String(Math.floor(s / 3600)).padStart(2, "0");
+      const mm = String(Math.floor((s % 3600) / 60)).padStart(2, "0");
+      const ss = String(s % 60).padStart(2, "0");
+      return `${hh}:${mm}:${ss}`;
+    }
+
+    function updateWatcherClock() {
+      const btn = document.getElementById("btnWatcher");
+      const elapsed = watcherBaseSeconds + (Date.now() - watcherSyncedAt) / 1000;
+      btn.textContent = currentLang === "en"
+        ? `🟢 24h Guardian · ${formatDuration(elapsed)}`
+        : `🟢 24h 守护中 · ${formatDuration(elapsed)}`;
+    }
+
+    async function loadWatcherStatus() {
+      try {
+        const st = await api("/api/watcher/status");
+        const btn = document.getElementById("btnWatcher");
+        if (watcherTickTimer) {
+          clearInterval(watcherTickTimer);
+          watcherTickTimer = null;
+        }
+        if (st.running) {
+          watcherBaseSeconds = Number(st.elapsed_seconds || 0);
+          watcherSyncedAt = Date.now();
+          btn.style.borderColor = "var(--success)";
+          btn.style.color = "var(--success)";
+          updateWatcherClock();
+          watcherTickTimer = setInterval(updateWatcherClock, 1000);
+        } else {
+          btn.textContent = currentLang === "en" ? "🛡️ Start 24h Guardian" : "🛡️ 开启 24h 守护";
+          btn.style.borderColor = "";
+          btn.style.color = "";
+        }
+      } catch (e) {}
+    }
+
+    async function toggleWatcher() {
+      const res = await api("/api/watcher/toggle", { method: "POST" });
+      await loadWatcherStatus();
+      if (res.message) {
+        const box = document.getElementById("scanBanner");
+        if (!box || box.style.display === "none") {
+          console.log(res.message);
+        }
+      }
+    }
+
+    async function refreshAll() {
+      await Promise.all([loadOverview(), loadPaths(), loadLogs(), loadWatcherStatus()]);
+    }
+
+    try {
+      if (localStorage.getItem("dla_hide_guide") === "1") {
+        document.getElementById("guideCard").style.display = "none";
+      }
+    } catch (e) {}
+    applyLanguage();
+    refreshAll();
+    pollScanOnce();
+  </script>
+</body>
+</html>
