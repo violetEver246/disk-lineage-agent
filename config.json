@@ -1,0 +1,53 @@
+{
+  "watch": {
+    "directories": [],
+    "workspace_directories": [],
+    "poll_interval_seconds": 2.0,
+    "registry_poll_interval_seconds": 15.0,
+    "debounce_seconds": 5.0,
+    "min_large_file_mb": 100,
+    "trigger_extensions": [
+      ".exe",
+      ".msi",
+      ".msix",
+      ".zip",
+      ".7z",
+      ".rar",
+      ".iso",
+      ".whl",
+      ".gguf",
+      ".safetensors",
+      ".ckpt",
+      ".tar",
+      ".gz"
+    ],
+    "ignore_extensions": [
+      ".crdownload",
+      ".part",
+      ".tmp",
+      ".temp",
+      ".download",
+      ".opdownload",
+      ".lnk",
+      ".ini"
+    ],
+    "desktop_notify": true
+  },
+  "scan": {
+    "top_n_dirs": 60,
+    "min_dir_size_mb": 50,
+    "max_depth_per_drive": 3,
+    "inspect_user_cache_depth": 2
+  },
+  "web": {
+    "host": "127.0.0.1",
+    "port": 8765
+  },
+  "llm": {
+    "enabled": false,
+    "api_base": "https://api.openai.com/v1",
+    "api_key_env": "OPENAI_API_KEY",
+    "model": "gpt-4o-mini",
+    "timeout_seconds": 30
+  }
+}

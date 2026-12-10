@@ -1,0 +1,33 @@
+# 个人磁盘扫描数据与线索账本（严禁提交，防止泄露隐私！）
+data/
+reports/
+*.db
+*.db-journal
+*.db-wal
+
+# Python 虚拟环境与缓存
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# 本地密钥与环境文件
+.env
+.env.*
+config.local.json
+
+# PyInstaller 打包输出
+build/
+dist/
+release_pkg/
+github_upload/
+*.spec
+*.zip
+
+# IDE / 系统临时文件
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

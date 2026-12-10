@@ -1,0 +1,6 @@
+[project]
+name = "disk-lineage-agent"
+version = "0.1.0"
+description = "全盘线索链管理与零 Token 常驻监听 Agent"
+requires-python = ">=3.12"
+dependencies = []
