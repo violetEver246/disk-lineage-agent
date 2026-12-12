@@ -290,6 +290,23 @@
     .browser-item:hover:not(.disabled) { background: var(--accent-soft); }
     .browser-item.disabled { opacity: 0.45; cursor: not-allowed; }
     .quick-targets { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+
+    .live-banner {
+      display: none; margin-bottom: 16px; padding: 14px 16px;
+      border-radius: 12px; border: 1.5px solid var(--success);
+      background: var(--success-bg); color: var(--text);
+      box-shadow: var(--shadow);
+    }
+    .live-banner.show { display: block; }
+    @keyframes locatePulse {
+      0% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.55); border-color: var(--accent); }
+      50% { box-shadow: 0 0 0 6px rgba(37, 99, 235, 0.18); border-color: var(--accent); }
+      100% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0); }
+    }
+    .item-card.locate-flash {
+      border-color: var(--accent) !important;
+      animation: locatePulse 0.9s ease-in-out 3;
+    }
   </style>
 </head>
 <body>
@@ -335,6 +352,16 @@
       <div class="muted" id="scanBannerDetail"></div>
     </div>
 
+    <div id="liveCaptureBanner" class="live-banner">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap;">
+        <div style="flex:1; min-width:240px;">
+          <div style="font-size:13.5px; font-weight:700; color:var(--success); margin-bottom:4px;" id="liveBannerTitle">🔔 24h 哨兵已自动入库新文件</div>
+          <div style="font-size:12.5px; color:var(--text-2);" id="liveBannerBody"></div>
+        </div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;" id="liveBannerActions"></div>
+      </div>
+    </div>
+
     <div class="drives" id="drivesBox"></div>
     <div class="pills" id="labelPills"></div>
 
@@ -352,6 +379,7 @@
         </select>
         <select id="sortMode" onchange="renderPaths()">
           <option value="actionable">优先显示可清理/含冗余项</option>
+          <option value="recent">最近捕获/更新优先</option>
           <option value="size">按占用体积降序</option>
         </select>
         <span class="muted" id="selectedInfo">已勾选 0 项</span>
@@ -608,9 +636,10 @@
       const chkLabel = document.getElementById("chkAll")?.parentElement;
       if (chkLabel && chkLabel.lastChild) chkLabel.lastChild.textContent = " " + t.selectAll;
       const sortSel = document.getElementById("sortMode");
-      if (sortSel && sortSel.options.length >= 2) {
+      if (sortSel && sortSel.options.length >= 3) {
         sortSel.options[0].textContent = currentLang === "en" ? "Actionable & Redundant First" : "优先显示可清理/含冗余项";
-        sortSel.options[1].textContent = currentLang === "en" ? "Sort by Size (Desc)" : "按占用体积降序";
+        sortSel.options[1].textContent = currentLang === "en" ? "Most Recently Captured First" : "最近捕获/更新优先";
+        sortSel.options[2].textContent = currentLang === "en" ? "Sort by Size (Desc)" : "按占用体积降序";
       }
     }
 
@@ -736,6 +765,13 @@
           if (scoreB !== scoreA) return scoreB - scoreA;
           return (b.size_bytes || 0) - (a.size_bytes || 0);
         });
+      } else if (sortMode === "recent") {
+        displayItems.sort((a, b) => {
+          const ta = String(a.last_checked || "");
+          const tb = String(b.last_checked || "");
+          if (tb !== ta) return tb.localeCompare(ta);
+          return (b.id || 0) - (a.id || 0);
+        });
       }
 
       const isEn = currentLang === "en";
@@ -756,6 +792,7 @@
         const directRecycleBtn = item.cleanup_allowed
           ? `<button class="btn sm danger" onclick="recycleSingleRow(${item.id})">${isEn ? "Recycle Bin" : "移入回收站"}</button>`
           : ``;
+        const locateBtn = `<button class="btn sm" data-path="${escapeHtml(item.path)}" onclick="revealPath(this.dataset.path, ${item.id})" title="${isEn ? "Reveal in File Explorer" : "在 Windows 资源管理器中打开并选中"}">${isEn ? "📂 Locate" : "📂 定位"}</button>`;
         const migrateBtn = (!item.is_reparse_point && item.label !== "system_core")
           ? `<button class="btn sm" onclick="openMigrate(${item.id})">${isEn ? "Migrate" : "迁移到其他盘"}</button>`
           : ``;
@@ -785,7 +822,7 @@
           : "";
 
         return `
-          <div class="item-card ${selectedCls}">
+          <div class="item-card ${selectedCls}" id="path-card-${item.id}">
             <div class="item-head">
               <div class="item-head-left">
                 <input type="checkbox" class="item-chk" ${disabledAttr} ${checkedAttr} onchange="toggleOne(${item.id}, this.checked)" />
@@ -802,6 +839,7 @@
               <div class="item-head-right">
                 ${confirmedTag}
                 <select class="label-select" onchange="changeLabel(${item.id}, this.value)" title="Relabel & Lock">${options}</select>
+                ${locateBtn}
                 ${directRecycleBtn}
                 ${inspectBtn}
                 ${migrateBtn}
@@ -1303,13 +1341,27 @@
         `).join("") : `<div class="muted">暂无隐形黑洞记录，运行「首次全盘精确建档」后将列出休眠文件、虚拟内存、WinSxS、Windows 更新缓存等大户。</div>`;
       } else if (currentLogTab === "events") {
         const list = cachedLogs.events || [];
-        box.innerHTML = list.length ? list.map(e => `
-          <div class="log-row">
-            <b>#${e.id}</b> <span class="muted">[${e.created_at}] [${e.used_llm ? "LLM" : "0-Token"}]</span>
-            <b>${escapeHtml(e.event_type)}</b> · <span class="path-code">${escapeHtml(e.path || e.entity_name || "-")}</span>
-            <div class="muted">${escapeHtml((e.advice || "").split("\n")[0])}</div>
+        box.innerHTML = list.length ? list.map(e => {
+          let det = {};
+          try { det = JSON.parse(e.details_json || "{}"); } catch (_) {}
+          const pid = det.path_id ? Number(det.path_id) : 0;
+          const jumpBtn = pid
+            ? `<button class="btn xs primary" onclick="locateCardByPathId(${pid})">🎯 定位卡片</button>`
+            : "";
+          const revealBtn = e.path
+            ? `<button class="btn xs" data-path="${escapeHtml(e.path)}" onclick="revealPath(this.dataset.path, ${pid})">📂 打开位置</button>`
+            : "";
+          return `
+          <div class="log-row" style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap;">
+            <div style="flex:1; min-width:240px;">
+              <b>#${e.id}</b> <span class="muted">[${e.created_at}] [${e.used_llm ? "LLM" : "0-Token"}]</span>
+              <b>${escapeHtml(e.event_type)}</b> · <span class="path-code">${escapeHtml(e.path || e.entity_name || "-")}</span>
+              <div class="muted">${escapeHtml((e.advice || "").split("\n")[0])}</div>
+            </div>
+            <div style="display:flex; gap:6px; flex-shrink:0;">${jumpBtn}${revealBtn}</div>
           </div>
-        `).join("") : `<div class="muted">暂无事件记录</div>`;
+        `;
+        }).join("") : `<div class="muted">暂无事件记录</div>`;
       } else {
         const list = cachedLogs.actions || [];
         box.innerHTML = list.length ? list.map(a => `
@@ -1378,8 +1430,101 @@
     }
 
     let watcherTickTimer = null;
+    let watcherEventPollTimer = null;
+    let lastSeenWatcherEventId = -1;
     let watcherBaseSeconds = 0;
     let watcherSyncedAt = 0;
+
+    async function revealPath(pathStr, pathId = 0) {
+      try {
+        const res = await api("/api/reveal", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ path: pathStr || "", path_id: pathId || 0 }),
+        });
+        if (!res.ok) {
+          alert(res.message || "无法定位该文件");
+        }
+      } catch (e) {
+        alert("打开资源管理器失败: " + (e?.message || e));
+      }
+    }
+
+    async function locateCardByPathId(pathId) {
+      if (!pathId) return;
+      currentLabel = "all";
+      const searchEl = document.getElementById("searchInput");
+      if (searchEl) searchEl.value = "";
+      const driveEl = document.getElementById("driveFilter");
+      if (driveEl) driveEl.value = "all";
+      const sortEl = document.getElementById("sortMode");
+      if (sortEl) sortEl.value = "recent";
+      await Promise.all([loadOverview(), loadPaths()]);
+      const card = document.getElementById(`path-card-${pathId}`);
+      if (card) {
+        card.scrollIntoView({ behavior: "smooth", block: "center" });
+        card.classList.remove("locate-flash");
+        void card.offsetWidth;
+        card.classList.add("locate-flash");
+      } else {
+        alert("该记录已被清理或不在当前列表中。");
+      }
+    }
+
+    function dismissLiveBanner() {
+      document.getElementById("liveCaptureBanner")?.classList.remove("show");
+    }
+
+    function showLiveCaptureBanner(ev) {
+      if (!ev) return;
+      const banner = document.getElementById("liveCaptureBanner");
+      const titleEl = document.getElementById("liveBannerTitle");
+      const bodyEl = document.getElementById("liveBannerBody");
+      const actEl = document.getElementById("liveBannerActions");
+      if (!banner || !titleEl || !bodyEl || !actEl) return;
+
+      const isEn = currentLang === "en";
+      const name = ev.file_name || ev.path || "";
+      const sz = ev.size_human ? ` (${ev.size_human})` : "";
+      titleEl.textContent = isEn
+        ? `🔔 24h Guardian auto-synced: ${name}${sz}`
+        : `🔔 24h 哨兵已自动同步入库：${name}${sz}`;
+      const hint = ev.migration_strategy || (ev.advice || "").split("\n")[0] || "";
+      bodyEl.innerHTML = `<div class="path-code" style="margin-bottom:4px;">${escapeHtml(ev.path || "")}</div><div>${escapeHtml(hint)}</div>`;
+
+      const pid = ev.path_id ? Number(ev.path_id) : 0;
+      const btns = [];
+      if (pid) {
+        btns.push(`<button class="btn xs primary" onclick="locateCardByPathId(${pid})">${isEn ? "🎯 Locate Card" : "🎯 定位到卡片"}</button>`);
+      }
+      if (ev.path) {
+        btns.push(`<button class="btn xs" data-path="${escapeHtml(ev.path)}" onclick="revealPath(this.dataset.path, ${pid})">${isEn ? "📂 Reveal in Explorer" : "📂 打开所在文件夹"}</button>`);
+      }
+      if (pid) {
+        btns.push(`<button class="btn xs" onclick="locateCardByPathId(${pid}).then(() => openMigrate(${pid}))">${isEn ? "📦 Migrate Now" : "📦 立即迁移"}</button>`);
+      }
+      btns.push(`<button class="btn xs" onclick="dismissLiveBanner()">✕</button>`);
+      actEl.innerHTML = btns.join("");
+      banner.classList.add("show");
+    }
+
+    async function pollWatcherEvents() {
+      try {
+        const st = await api("/api/watcher/status");
+        const latestId = Number(st.latest_event_id || 0);
+        if (lastSeenWatcherEventId < 0) {
+          lastSeenWatcherEventId = latestId;
+          return;
+        }
+        if (latestId > lastSeenWatcherEventId) {
+          lastSeenWatcherEventId = latestId;
+          await Promise.all([loadOverview(), loadPaths(), loadLogs()]);
+          if (st.latest_event) {
+            showLiveCaptureBanner(st.latest_event);
+          }
+        }
+      } catch (e) {}
+    }
 
     function formatDuration(sec) {
       const s = Math.max(0, Math.floor(sec));
@@ -1401,9 +1546,16 @@
       try {
         const st = await api("/api/watcher/status");
         const btn = document.getElementById("btnWatcher");
+        if (lastSeenWatcherEventId < 0) {
+          lastSeenWatcherEventId = Number(st.latest_event_id || 0);
+        }
         if (watcherTickTimer) {
           clearInterval(watcherTickTimer);
           watcherTickTimer = null;
+        }
+        if (watcherEventPollTimer) {
+          clearInterval(watcherEventPollTimer);
+          watcherEventPollTimer = null;
         }
         if (st.running) {
           watcherBaseSeconds = Number(st.elapsed_seconds || 0);
@@ -1412,6 +1564,7 @@
           btn.style.color = "var(--success)";
           updateWatcherClock();
           watcherTickTimer = setInterval(updateWatcherClock, 1000);
+          watcherEventPollTimer = setInterval(pollWatcherEvents, 3000);
         } else {
           btn.textContent = currentLang === "en" ? "🛡️ Start 24h Guardian" : "🛡️ 开启 24h 守护";
           btn.style.borderColor = "";
