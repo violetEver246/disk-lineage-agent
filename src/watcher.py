@@ -82,7 +82,7 @@ def record_silent_pending_item(db: LineageDB, item_path: Path) -> None:
         status="pending",
         install_drive=item_path.drive.upper(),
     )
-    db.upsert_path(
+    path_id = db.upsert_path(
         entity_id=entity_id,
         path=str(item_path),
         role="workspace_item",
@@ -91,8 +91,9 @@ def record_silent_pending_item(db: LineageDB, item_path: Path) -> None:
         label="pending",
         what_is_it=f"新建{'文件夹' if is_dir else '文件'}: {item_path.name}",
         purpose="用户随手创建的本地文件或目录，用途暂不明确。",
+        delete_impact="用途未知，已自动归入『待定』池保护，禁止批量误删。",
         evidence=f"哨兵捕获新建项（{item_path.parent.name}）→ 自动静默归入『待定』池保护",
-        recommendation="已静默标记为待定，绝不自动清理；需要时可在 Web 控制台统一改标。",
+        recommendation="已静默标记为待定，绝不自动清理；需要时可在 Web 控制台一键定位或改标。",
     )
     if size_bytes > 0:
         db.increment_parent_size(str(item_path), size_bytes)
@@ -100,7 +101,14 @@ def record_silent_pending_item(db: LineageDB, item_path: Path) -> None:
         event_type="silent_pending_tagged",
         entity_id=entity_id,
         path=str(item_path),
-        details={"is_dir": is_dir, "size_bytes": size_bytes},
+        details={
+            "path_id": path_id,
+            "file_name": item_path.name,
+            "is_dir": is_dir,
+            "size_bytes": size_bytes,
+            "size_human": format_bytes(size_bytes),
+            "label": "pending",
+        },
         advice="0 Token 静默归入『待定』池保护",
         used_llm=False,
     )
@@ -128,7 +136,32 @@ def process_detected_file(
     )
 
     ext = file_path.suffix.lower()
-    role = "installer" if ext in {".exe", ".msi", ".msix"} else "download_artifact"
+    if ext in {".exe", ".msi", ".msix"}:
+        role = "installer"
+        label = "installer"
+        category_zh = "安装包"
+        delete_impact = "若对应软件已安装完成，删掉安装包对已装软件零影响；仅未来离线重装时才需重新下载。"
+    elif ext in {".gguf", ".safetensors", ".ckpt"}:
+        role = "ai_model"
+        label = "pending"
+        category_zh = "AI 模型权重"
+        delete_impact = "模型权重文件体积大、重新下载耗时长；请先确认是否正在被本地 AI 工具引用，建议优先迁移到数据盘。"
+    elif ext in {".iso", ".img"}:
+        role = "disk_image"
+        label = "installer"
+        category_zh = "系统/软件镜像"
+        delete_impact = "系统或软件安装镜像，安装完成后一般不再需要，可移入回收站或归档到数据盘。"
+    elif ext in {".zip", ".7z", ".rar", ".tar", ".gz"}:
+        role = "archive"
+        label = "installer"
+        category_zh = "压缩归档包"
+        delete_impact = "若内部内容已解压到别处，删除原压缩包不影响已解压文件；未解压请先确认或迁移到数据盘。"
+    else:
+        role = "download_artifact"
+        label = "pending"
+        category_zh = "下载大文件"
+        delete_impact = "刚下载的大型文件，暂标为『待定』防误删，建议先定位确认用途后再迁移或清理。"
+
     canonical_key = f"dl:{normalize_token(advice.software_name or file_path.stem)}"
 
     entity_id = db.upsert_entity(
@@ -139,18 +172,27 @@ def process_detected_file(
         install_drive=file_path.drive.upper(),
         notes=advice.default_cache_hint,
     )
-    db.upsert_path(
+    path_id = db.upsert_path(
         entity_id=entity_id,
         path=str(file_path),
         role=role,
         size_bytes=size_bytes,
         risk_level=advice.risk_level,
-        label="installer",
-        what_is_it=f"下载的{advice.software_name or file_path.stem} ({ext or '文件'})",
-        purpose=advice.default_cache_hint or "下载的安装包或大型归档文件。",
-        evidence=f"下载哨兵捕获（来源: {source_url or '本地/未知'}）",
+        label=label,
+        what_is_it=f"刚下载的{category_zh} · {advice.software_name or file_path.stem} ({ext or '文件'})",
+        purpose=advice.default_cache_hint or "刚刚下载落盘的安装包或大型文件。",
+        delete_impact=delete_impact,
+        evidence=f"24h 哨兵实时捕获（位置: {file_path.parent}；来源: {source_url or '本地/未知'}）",
         recommendation=advice.migration_strategy,
     )
+    if size_bytes >= 200 * 1024 * 1024:
+        db.upsert_large_file(
+            path=str(file_path),
+            size_bytes=size_bytes,
+            ext=ext,
+            category=category_zh,
+            advice=advice.migration_strategy,
+        )
     if size_bytes > 0:
         db.increment_parent_size(str(file_path), size_bytes)
     db.add_event(
@@ -159,10 +201,14 @@ def process_detected_file(
         path=str(file_path),
         source_url=source_url,
         details={
+            "path_id": path_id,
             "file_name": file_path.name,
+            "category": category_zh,
+            "label": label,
             "size_bytes": size_bytes,
             "size_human": format_bytes(size_bytes),
             "advice_source": advice.source,
+            "migration_strategy": advice.migration_strategy,
         },
         advice=advice.summary,
         used_llm=advice.used_llm,

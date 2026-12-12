@@ -19,8 +19,10 @@ class LineageDB:
     def __init__(self, db_path: Path = DB_PATH) -> None:
         self.db_path = db_path
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        self.conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
+        self.conn = sqlite3.connect(str(self.db_path), timeout=15.0, check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
+        self.conn.execute("PRAGMA journal_mode = WAL;")
+        self.conn.execute("PRAGMA busy_timeout = 15000;")
         self.conn.execute("PRAGMA foreign_keys = ON;")
         self._init_schema()
         self._migrate_schema()
@@ -497,6 +499,39 @@ class LineageDB:
             (limit,),
         ).fetchall()
         return [dict(r) for r in rows]
+
+    def get_latest_watcher_event(self) -> dict[str, Any] | None:
+        row = self.conn.execute(
+            """
+            SELECT ev.*, e.name AS entity_name
+            FROM events ev
+            LEFT JOIN entities e ON ev.entity_id = e.id
+            WHERE ev.event_type IN ('download_detected', 'silent_pending_tagged', 'software_installed', 'software_uninstalled')
+            ORDER BY ev.id DESC
+            LIMIT 1
+            """
+        ).fetchone()
+        return dict(row) if row else None
+
+    def upsert_large_file(
+        self,
+        path: str,
+        size_bytes: int,
+        ext: str = "",
+        category: str = "",
+        advice: str = "",
+    ) -> None:
+        norm_path = str(Path(path))
+        drive = Path(norm_path).drive.upper() or "?"
+        self.conn.execute(
+            """
+            INSERT OR REPLACE INTO large_files
+                (path, drive, size_bytes, ext, category, advice, last_checked)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (norm_path, drive, int(size_bytes), ext, category, advice, utc_now()),
+        )
+        self.conn.commit()
 
     def search_lineage(self, keyword: str) -> list[dict[str, Any]]:
         return self.list_paths_filtered(search=keyword, limit=100)

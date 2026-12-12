@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import socket
+import subprocess
 import threading
 import time
 import webbrowser
@@ -342,13 +343,35 @@ def create_server(host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPSer
                     running = bool(watcher_state["running"])
                     ep = float(watcher_state.get("started_epoch") or 0.0)
                     elapsed = max(0, int(time.time() - ep)) if (running and ep > 0) else 0
-                    self._send_json(
-                        {
-                            "running": running,
-                            "started_at": watcher_state.get("started_at", ""),
-                            "elapsed_seconds": elapsed,
-                        }
-                    )
+                    started_at = watcher_state.get("started_at", "")
+                with db_lock:
+                    latest_ev = db.get_latest_watcher_event()
+                latest_payload = None
+                if latest_ev:
+                    try:
+                        det = json.loads(latest_ev.get("details_json") or "{}")
+                    except json.JSONDecodeError:
+                        det = {}
+                    latest_payload = {
+                        "id": latest_ev["id"],
+                        "event_type": latest_ev["event_type"],
+                        "path": latest_ev.get("path", ""),
+                        "path_id": det.get("path_id"),
+                        "file_name": det.get("file_name") or Path(latest_ev.get("path", "")).name,
+                        "size_human": det.get("size_human", ""),
+                        "migration_strategy": det.get("migration_strategy", ""),
+                        "advice": latest_ev.get("advice", ""),
+                        "created_at": latest_ev.get("created_at", ""),
+                    }
+                self._send_json(
+                    {
+                        "running": running,
+                        "started_at": started_at,
+                        "elapsed_seconds": elapsed,
+                        "latest_event_id": latest_payload["id"] if latest_payload else 0,
+                        "latest_event": latest_payload,
+                    }
+                )
                 return
 
             if parsed.path == "/api/scan/status":
@@ -497,6 +520,31 @@ def create_server(host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPSer
                             used_llm=False,
                         )
                 self._send_json({"ok": ok})
+                return
+
+            if parsed.path == "/api/reveal":
+                req_path = str(body.get("path", "")).strip()
+                path_id = int(body.get("path_id", 0) or 0)
+                if not req_path and path_id:
+                    with db_lock:
+                        item = db.get_path_by_id(path_id)
+                    if item:
+                        req_path = str(item.get("path", ""))
+                if not req_path:
+                    self._send_json({"ok": False, "message": "未提供目标路径"})
+                    return
+                target = Path(req_path)
+                try:
+                    if target.exists():
+                        subprocess.Popen(["explorer.exe", f"/select,{target}"])
+                        self._send_json({"ok": True, "message": f"已在资源管理器中定位: {target}"})
+                    elif target.parent.exists():
+                        subprocess.Popen(["explorer.exe", str(target.parent)])
+                        self._send_json({"ok": True, "message": f"原文件已移动或清理，已为你打开上级目录: {target.parent}"})
+                    else:
+                        self._send_json({"ok": False, "message": f"路径不存在: {target}"})
+                except OSError as exc:
+                    self._send_json({"ok": False, "message": f"打开资源管理器失败: {exc}"})
                 return
 
             if parsed.path == "/api/cleanup":
