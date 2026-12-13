@@ -1,53 +1,72 @@
-name: Build Windows Release (.exe)
-
+name: Windows checks and release
 on:
   push:
-    tags:
-      - "v*"
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  build-windows:
+  build:
     runs-on: windows-latest
+    timeout-minutes: 15
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
         with:
-          python-version: "3.12"
-
-      - name: Install PyInstaller
-        run: python -m pip install --upgrade pip pyinstaller
-
-      - name: Build DiskLineageAgent.exe
-        run: |
-          pyinstaller --noconfirm --clean --onefile `
-            --name DiskLineageAgent `
-            --add-data "src/static;src/static" `
-            main.py
-
-      - name: Package release archive
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Validate version and run regression tests
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path release_pkg | Out-Null
-          Copy-Item dist/DiskLineageAgent.exe release_pkg/
-          Copy-Item config.example.json release_pkg/config.json
-          Copy-Item README.md release_pkg/
-          Compress-Archive -Path release_pkg/* -DestinationPath DiskLineageAgent-Windows-x64.zip -Force
-
-      - name: Upload Build Artifact
-        uses: actions/upload-artifact@v4
+          $version = python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])"
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") { throw 'Tag does not match pyproject.toml' }
+          "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          python -X utf8 -m unittest discover -v -b
+      - name: Build portable executable
+        shell: pwsh
+        run: |
+          python -m pip install pyinstaller
+          if ($LASTEXITCODE) { throw 'PyInstaller install failed' }
+          python -m PyInstaller --noconfirm --onefile --name DiskLineageAgent --distpath "dist/$env:VERSION" --add-data "src/static;src/static" main.py
+      - name: Package and test clean ZIP
+        shell: pwsh
+        run: |
+          python tools/package_release.py
+          if ($LASTEXITCODE) { throw 'Package failed' }
+          python tools/smoke_release.py
+          if ($LASTEXITCODE) { throw 'Smoke test failed' }
+          New-Item -ItemType Directory -Path artifacts | Out-Null
+          foreach ($platform in 'Windows-x64','source') {
+            $name = "DiskLineageAgent-$platform.zip"
+            Copy-Item -LiteralPath "DiskLineageAgent-$env:VERSION-$platform.zip" -Destination "artifacts/$name"
+            $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath "artifacts/$name").Hash.ToLowerInvariant()
+            "$hash  $name" | Set-Content -Encoding ascii "artifacts/$name.sha256"
+          }
+          Copy-Item -LiteralPath "docs/releases/v$env:VERSION.md" -Destination artifacts/notes.md
+      - uses: actions/upload-artifact@v4
         with:
-          name: DiskLineageAgent-Windows-x64
-          path: DiskLineageAgent-Windows-x64.zip
+          name: verified-windows-release
+          path: artifacts/
+          if-no-files-found: error
 
-      - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+  publish:
+    needs: build
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
         with:
-          files: DiskLineageAgent-Windows-x64.zip
+          name: verified-windows-release
+          path: artifacts
+      - name: Publish tested assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd artifacts
+          sha256sum --check *.zip.sha256
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME · Disk Lineage Agent" --notes-file notes.md *.zip *.zip.sha256
