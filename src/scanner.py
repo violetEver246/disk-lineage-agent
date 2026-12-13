@@ -15,7 +15,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
 
-from .config import REPORTS_DIR
+from .config import REPORTS_DIR, is_self_protected_path
 from .db import LineageDB
 from .rules import LABEL_META, is_forbidden_path, match_builtin_rule
 
@@ -597,6 +597,8 @@ def _scan_downloads_and_desktop(db: LineageDB, user_profile: Path) -> int:
                     continue
                 if ext in INSTALLER_EXTS or size >= 50 * 1024 * 1024:
                     rule = match_builtin_rule(p.name)
+                    if is_self_protected_path(p):
+                        continue
                     ename = rule.software_name if rule else p.stem
                     eid = db.upsert_entity(
                         canonical_key=f"dl:{normalize_token(ename)}",
@@ -626,7 +628,7 @@ def _scan_downloads_and_desktop(db: LineageDB, user_profile: Path) -> int:
         try:
             for entry in os.scandir(desktop):
                 p = Path(entry.path)
-                if p.suffix.lower() in {".lnk", ".ini", ".url"}:
+                if p.suffix.lower() in {".lnk", ".ini", ".url"} or is_self_protected_path(p):
                     continue
                 is_dir = entry.is_dir(follow_symlinks=False)
                 try:
@@ -1215,6 +1217,9 @@ def run_full_scan(
                                 delete_impact=build_delete_impact("system_core", str(p)),
                             )
                             drive_accounted[drv["drive"]] = drive_accounted.get(drv["drive"], 0) + fsize
+                        continue
+                    if is_self_protected_path(p):
+                        drive_accounted[drv["drive"]] = drive_accounted.get(drv["drive"], 0) + fsize
                         continue
                     if ext in INSTALLER_EXTS or fsize >= 50 * 1024 * 1024:
                         rule = match_builtin_rule(p.name)

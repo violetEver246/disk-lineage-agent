@@ -7,7 +7,7 @@ from ctypes import wintypes
 from pathlib import Path
 from typing import Any
 
-from .config import PROJECT_ROOT
+from .config import PROJECT_ROOT, is_self_protected_path
 from .db import LineageDB
 from .rules import LABEL_META, is_forbidden_path
 from .scanner import format_bytes, is_reparse_point
@@ -58,6 +58,8 @@ def check_cleanup_eligibility(item: dict[str, Any]) -> tuple[bool, str]:
 
     if is_forbidden_path(p):
         return False, "命中系统核心禁区，严禁清理"
+    if is_self_protected_path(p):
+        return False, "受保护项：禁止清理 DiskLineageAgent 程序自身或线索数据库"
     if not LABEL_META.get(label, {}).get("cleanup_allowed", False):
         zh = LABEL_META.get(label, {}).get("zh", label)
         return False, f"当前标注为「{zh}」，受保护不可批量清理（如需清理请先人工改标）"
@@ -372,6 +374,8 @@ def recycle_subpath(db: LineageDB, subpath: str, dry_run: bool = True) -> dict[s
     p = Path(subpath)
     if is_forbidden_path(str(p)):
         return {"ok": False, "message": "命中系统核心禁区，严禁清理"}
+    if is_self_protected_path(p):
+        return {"ok": False, "message": "受保护项：禁止清理 DiskLineageAgent 程序自身或线索数据库"}
     if not p.exists():
         return {"ok": False, "message": "目标子路径已不存在"}
 

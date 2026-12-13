@@ -21,12 +21,40 @@ def get_resource_root() -> Path:
     return Path(__file__).resolve().parent.parent
 
 
+APP_VERSION = "0.1.2"
 PROJECT_ROOT = get_app_root()
 RESOURCE_ROOT = get_resource_root()
 CONFIG_PATH = PROJECT_ROOT / "config.json"
 DATA_DIR = PROJECT_ROOT / "data"
 DB_PATH = DATA_DIR / "lineage.db"
 REPORTS_DIR = PROJECT_ROOT / "reports"
+
+
+def is_self_protected_path(path: str | Path) -> bool:
+    """保护 DiskLineageAgent 自身可执行文件与数据库目录，防止用户在扫描结果中误删正在运行的工具本身。"""
+    if not path:
+        return False
+    p = Path(path)
+    low_name = p.name.lower()
+    if low_name in {"disklineageagent.exe", "lineage.db", "lineage.db-wal", "lineage.db-shm"}:
+        return True
+    try:
+        resolved = p.resolve()
+    except OSError:
+        return False
+    if getattr(sys, "frozen", False):
+        try:
+            if resolved == Path(sys.executable).resolve():
+                return True
+        except OSError:
+            pass
+    try:
+        data_res = DATA_DIR.resolve()
+        if resolved == data_res or data_res in resolved.parents:
+            return True
+    except OSError:
+        pass
+    return False
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "watch": {

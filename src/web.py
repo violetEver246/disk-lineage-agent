@@ -14,7 +14,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from .advisor import deep_inspect_path
-from .config import CONFIG_PATH, PROJECT_ROOT, RESOURCE_ROOT, load_config
+from .config import APP_VERSION, CONFIG_PATH, PROJECT_ROOT, RESOURCE_ROOT, is_self_protected_path, load_config
 from .db import LineageDB
 from .dedup import scan_duplicate_large_files
 from .executor import batch_recycle, migrate_with_junction, recycle_subpath
@@ -289,6 +289,10 @@ def create_server(host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPSer
                 self._send_html(STATIC_INDEX.read_bytes())
                 return
 
+            if parsed.path == "/api/ping":
+                self._send_json({"ok": True, "version": APP_VERSION})
+                return
+
             if parsed.path == "/api/overview":
                 with db_lock:
                     stats = db.get_summary_stats()
@@ -395,8 +399,12 @@ def create_server(host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPSer
                     meta = LABEL_META.get(r["label"], {})
                     r["label_zh"] = meta.get("zh", r["label"])
                     r["label_color"] = meta.get("color", "#64748b")
-                    r["cleanup_allowed"] = bool(meta.get("cleanup_allowed", False)) and not bool(r.get("is_reparse_point"))
-                    if not r.get("delete_impact"):
+                    is_self = is_self_protected_path(r.get("path", ""))
+                    r["cleanup_allowed"] = bool(meta.get("cleanup_allowed", False)) and not bool(r.get("is_reparse_point")) and not is_self
+                    if is_self:
+                        r["delete_impact"] = "受保护项：这是正在运行的 DiskLineageAgent 工具自身或线索数据库，已自动锁定禁止误删。"
+                        r["recommendation"] = "请保留当前程序自身，无需清理。"
+                    elif not r.get("delete_impact"):
                         r["delete_impact"] = build_delete_impact(r["label"], r["path"], r.get("what_is_it") or "")
                     try:
                         raw_subs = json.loads(r.get("sub_actions_json") or "[]")
@@ -672,10 +680,11 @@ def run_web_console(host: str = "127.0.0.1", port: int = 8765, open_browser: boo
         raise RuntimeError(f"端口 {port}~{port + 19} 均被占用，请通过 --port 指定其他端口。")
 
     url = f"http://{host}:{actual_port}"
-    print("=" * 56)
-    print(f"🌐 全盘线索链控制台已启动: {url}")
-    print("   使用期间请保持本窗口开启，关闭窗口或按 Ctrl+C 即可退出。")
-    print("=" * 56, flush=True)
+    print("=" * 64)
+    print(f"🌐 Disk Lineage Agent v{APP_VERSION} 本地控制台已启动: {url}")
+    print("   ⚠️  重要提示：使用网页期间请【不要关闭】这个黑色窗口（点最小化即可）！")
+    print("   关闭此窗口或按 Ctrl+C 会立即停止本地服务，网页按钮将断开连接。")
+    print("=" * 64, flush=True)
     if open_browser:
         try:
             os.startfile(url)
