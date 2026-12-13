@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="360" viewBox="0 0 1080 360" role="img" aria-labelledby="t">
+<title id="t">从空间变化到软件归因</title>
+<style>
+text{font-family:Segoe UI,Microsoft YaHei,Arial,sans-serif;fill:#eaf1ff;font-size:19px}
+.h{font-size:26px;font-weight:700}.label{font-size:16px;fill:#a9bdd8}.num{font-weight:700}.teal{fill:#62e0c6}.hot{fill:#ffc16d}
+@media (prefers-reduced-motion:no-preference){.grow{animation:reveal 1.2s ease-out;transform-origin:52px 0}@keyframes reveal{from{transform:scaleX(0)}to{transform:scaleX(1)}}}
+</style>
+<rect width="1080" height="360" rx="18" fill="#101e34"/>
+<rect x="30" y="22" width="34" height="34" rx="8" fill="#366df6"/>
+<path d="M41 31h5a8 8 0 0 1 0 16h-5z" fill="none" stroke="white" stroke-width="3"/>
+<text x="77" y="46" class="num">Disk Lineage Agent</text>
+<text x="1046" y="45" text-anchor="end" class="label">示例数据 · 功能示意   ·   v0.2.0</text>
+<rect x="28" y="79" width="497" height="253" rx="12" fill="#1a2d49"/>
+<rect x="553" y="79" width="499" height="253" rx="12" fill="#1a2d49"/>
+<text x="52" y="121" class="h">空间变化</text>
+<text x="52" y="153" class="label">快速扫描   ·   09:00 → 17:00</text>
+<text x="52" y="203">C:\Users\Demo\AppData\Local\Studio</text>
+<text x="502" y="203" text-anchor="end" class="hot num">+3.2 GB</text>
+<rect x="52" y="221" width="446" height="9" rx="4" fill="#324868"/>
+<rect class="grow" x="52" y="221" width="412" height="9" rx="4" fill="#ffc16d"/>
+<text x="52" y="275">C:\Users\Demo\Downloads</text>
+<text x="502" y="275" text-anchor="end" class="teal num">−0.8 GB</text>
+<rect x="52" y="293" width="446" height="9" rx="4" fill="#324868"/>
+<rect class="grow" x="52" y="293" width="103" height="9" rx="4" fill="#62e0c6"/>
+<text x="578" y="121" class="h">软件占用地图</text>
+<text x="578" y="154" class="label">Studio   ·   估算占用</text>
+<text x="1025" y="154" text-anchor="end" class="num">6.5 GB</text>
+<path d="M584 183v93h17m-17-71h17" stroke="#7494bf" stroke-width="2" fill="none"/>
+<text x="612" y="208">D:\Studio</text><text x="1026" y="208" text-anchor="end">2.1 GB</text>
+<text x="612" y="234" class="label">安装目录</text>
+<text x="612" y="281">C:\…\Local\Studio</text><text x="1026" y="281" text-anchor="end">4.4 GB</text>
+<text x="612" y="307" class="label">关联目录，先检查内容</text>
+</svg>
