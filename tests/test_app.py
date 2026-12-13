@@ -18,7 +18,9 @@ class Local(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name)
+        # Windows runners may use an 8.3 alias (RUNNER~1) for TEMP. Use the
+        # canonical path for fixtures, as production rejects path aliases.
+        self.root = Path(temp.name).resolve(strict=True)
         self.db = LineageDB(self.root / "db.sqlite")
         self.addCleanup(self.db.close)
         self.eid = self.db.upsert_entity("sample", "sample")
