@@ -1,0 +1,33 @@
+name: "体验反馈 · Share feedback"
+description: "告诉我们哪一步有用、哪里卡住了。What helped and what got in the way?"
+title: "[Feedback] "
+body:
+  - type: markdown
+    attributes:
+      value: "这里是公开页面。请勿上传完整数据库、配置、密钥或私人路径。遇到数据丢失请停止重试并保留备份。Public post. Redact all personal data. If data may be at risk, stop retrying."
+  - type: textarea
+    id: task
+    attributes:
+      label: "你想解决什么问题？解决了吗？ · What did you try and how did it go?"
+    validations:
+      required: true
+  - type: input
+    id: duration
+    attributes:
+      label: "版本、扫描模式和大致用时 · Version, scan mode and elapsed time"
+  - type: textarea
+    id: idea
+    attributes:
+      label: "最希望改进的一件事 · One thing to improve"
+  - type: dropdown
+    id: channel
+    attributes:
+      label: "在哪里发现的？可跳过 · How did you find us? Optional"
+      options:
+        - "GitHub"
+        - "稀土掘金 · Juejin"
+        - "知乎 · Zhihu"
+        - "小红书 · Xiaohongshu"
+        - "Reddit"
+        - "阮一峰科技爱好者周刊"
+        - "其他 · Other"
