@@ -298,6 +298,13 @@
       box-shadow: var(--shadow);
     }
     .live-banner.show { display: block; }
+    .offline-banner {
+      display: none; margin-bottom: 16px; padding: 14px 16px;
+      border-radius: 12px; border: 1.5px solid var(--danger);
+      background: var(--danger-bg); color: var(--text);
+      box-shadow: var(--shadow);
+    }
+    .offline-banner.show { display: block; }
     @keyframes locatePulse {
       0% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.55); border-color: var(--accent); }
       50% { box-shadow: 0 0 0 6px rgba(37, 99, 235, 0.18); border-color: var(--accent); }
@@ -331,6 +338,18 @@
   </header>
 
   <div class="container">
+    <div id="offlineBanner" class="offline-banner">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+        <div style="flex:1; min-width:260px;">
+          <div style="font-size:14px; font-weight:700; color:var(--danger); margin-bottom:4px;" id="offlineBannerTitle">⚠️ 本地后台服务已断开（无法连接本地端口）</div>
+          <div style="font-size:12.5px; color:var(--text-2);" id="offlineBannerDesc">请检查是否不小心关闭了黑色的 <b>DiskLineageAgent.exe</b> 控制台窗口（使用期间请最小化，不要点 × 关闭）。请重新双击运行 <b>DiskLineageAgent.exe</b>，然后点击右侧「重新连接」。</div>
+        </div>
+        <div style="display:flex; gap:8px; flex-shrink:0;">
+          <button class="btn primary sm" onclick="reconnectBackend()" id="btnReconnect">🔄 重新连接</button>
+        </div>
+      </div>
+    </div>
+
     <div id="guideCard" class="card" style="margin-bottom:16px; background:var(--accent-soft); border-color:var(--accent-border);">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
         <b style="color:var(--accent); font-size:14px;">👋 新手 3 步上手指南（全部操作仅移入回收站，安全可还原）</b>
@@ -655,9 +674,74 @@
       applyLanguage();
     }
 
+    let backendOffline = false;
+
+    function setBackendOffline(isOff) {
+      backendOffline = !!isOff;
+      const el = document.getElementById("offlineBanner");
+      if (!el) return;
+      const isEn = currentLang === "en";
+      const titleEl = document.getElementById("offlineBannerTitle");
+      const descEl = document.getElementById("offlineBannerDesc");
+      const btnEl = document.getElementById("btnReconnect");
+      if (titleEl) {
+        titleEl.textContent = isEn
+          ? "⚠️ Local backend disconnected (127.0.0.1 unreachable)"
+          : "⚠️ 本地后台服务已断开（无法连接本地端口）";
+      }
+      if (descEl) {
+        descEl.innerHTML = isEn
+          ? "Check if you accidentally closed the black <b>DiskLineageAgent.exe</b> console window (keep it minimized while using the UI). Re-launch <b>DiskLineageAgent.exe</b> and click Reconnect."
+          : "请检查是否不小心关闭了黑色的 <b>DiskLineageAgent.exe</b> 控制台窗口（使用期间请最小化，不要点 × 关闭）。请重新双击运行 <b>DiskLineageAgent.exe</b>，然后点击右侧「重新连接」。";
+      }
+      if (btnEl) btnEl.textContent = isEn ? "🔄 Reconnect" : "🔄 重新连接";
+      if (backendOffline) el.classList.add("show");
+      else el.classList.remove("show");
+    }
+
+    async function reconnectBackend() {
+      try {
+        const res = await fetch("/api/ping", { cache: "no-store" });
+        if (res.ok) {
+          setBackendOffline(false);
+          await refreshAll();
+          return;
+        }
+      } catch (e) {}
+      setBackendOffline(true);
+      alert(currentLang === "en"
+        ? "Still cannot reach local backend. Please double-click DiskLineageAgent.exe first (and keep its console window open)."
+        : "仍无法连接到本地后台，请先重新双击运行 DiskLineageAgent.exe（保持黑框窗口最小化不要关闭），再点「重新连接」。");
+    }
+
+    async function pingBackend() {
+      try {
+        const res = await fetch("/api/ping", { cache: "no-store" });
+        if (res.ok) {
+          if (backendOffline) {
+            setBackendOffline(false);
+            await refreshAll();
+          }
+        } else {
+          setBackendOffline(true);
+        }
+      } catch (e) {
+        setBackendOffline(true);
+      }
+    }
+
     async function api(url, opts = {}) {
-      const res = await fetch(url, opts);
-      return await res.json();
+      try {
+        const res = await fetch(url, opts);
+        if (backendOffline) setBackendOffline(false);
+        return await res.json();
+      } catch (err) {
+        setBackendOffline(true);
+        const msg = currentLang === "en"
+          ? "Local backend (DiskLineageAgent.exe) is not running. Please re-launch it and keep its console window open."
+          : "本地后台服务已断开（可能关闭了 DiskLineageAgent.exe 黑色窗口）。请重新双击运行它后再操作。";
+        throw new Error(msg);
+      }
     }
 
     function escapeHtml(s) {
@@ -890,60 +974,72 @@
     }
 
     async function changeLabel(pathId, newLabel) {
-      await api("/api/label", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ path_id: pathId, label: newLabel }),
-      });
-      selectedIds.delete(pathId);
-      await refreshAll();
+      try {
+        await api("/api/label", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ path_id: pathId, label: newLabel }),
+        });
+        selectedIds.delete(pathId);
+        await refreshAll();
+      } catch (err) {
+        alert(err?.message || String(err));
+      }
     }
 
     async function recycleSingleRow(pathId) {
       const item = currentItems.find(i => i.id === pathId);
       if (!item) return;
-      const preview = await api("/api/cleanup", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ path_ids: [pathId], dry_run: true }),
-      });
-      if (preview.eligible_or_done === 0) {
-        alert("已拦截：" + (preview.results?.[0]?.message || "当前项受保护，无法直接清理"));
-        return;
+      try {
+        const preview = await api("/api/cleanup", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ path_ids: [pathId], dry_run: true }),
+        });
+        if (preview.eligible_or_done === 0) {
+          alert("已拦截：" + (preview.results?.[0]?.message || "当前项受保护，无法直接清理"));
+          return;
+        }
+        const confirmMsg =
+          `即将安全移入 Windows 回收站：\n` +
+          `• 路径：${item.path}\n` +
+          `• 预计释放：${item.size_human}\n\n` +
+          `删除会带来的影响：\n${item.delete_impact || "移入回收站后可随时还原。"}\n\n` +
+          `确认继续移入回收站吗？`;
+        if (!confirm(confirmMsg)) return;
+        const done = await api("/api/cleanup", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ path_ids: [pathId], dry_run: false }),
+        });
+        alert(done.results?.[0]?.message || "操作完成");
+        selectedIds.delete(pathId);
+        await refreshAll();
+      } catch (err) {
+        alert(err?.message || String(err));
       }
-      const confirmMsg =
-        `即将安全移入 Windows 回收站：\n` +
-        `• 路径：${item.path}\n` +
-        `• 预计释放：${item.size_human}\n\n` +
-        `删除会带来的影响：\n${item.delete_impact || "移入回收站后可随时还原。"}\n\n` +
-        `确认继续移入回收站吗？`;
-      if (!confirm(confirmMsg)) return;
-      const done = await api("/api/cleanup", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ path_ids: [pathId], dry_run: false }),
-      });
-      alert(done.results?.[0]?.message || "操作完成");
-      selectedIds.delete(pathId);
-      await refreshAll();
     }
 
     async function previewBatchCleanup() {
       const ids = Array.from(selectedIds);
-      const res = await api("/api/cleanup", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ path_ids: ids, dry_run: true }),
-      });
-      document.getElementById("cleanupSummary").innerHTML =
-        `共选中 <b>${res.requested}</b> 项，通过护栏校验 <b>${res.eligible_or_done}</b> 项，预计安全释放 <b style="color:var(--success)">${res.total_reclaim_human}</b>（全部移入回收站，可随时还原）。`;
-      document.getElementById("cleanupDetails").innerHTML = (res.results || []).map(r => {
-        const it = currentItems.find(x => x.id === r.id);
-        const imp = it?.delete_impact ? `<div style="color:var(--danger); font-size:12px; margin-top:2px;">删除影响：${escapeHtml(it.delete_impact)}</div>` : "";
-        return `<div class="log-row"><b>[${r.status}]</b> ${r.size_human} · <span class="path-code">${escapeHtml(r.path)}</span><div class="muted">${escapeHtml(r.message)}</div>${imp}</div>`;
-      }).join("");
-      document.getElementById("btnConfirmRecycle").disabled = res.eligible_or_done === 0;
-      document.getElementById("cleanupModal").classList.add("show");
+      try {
+        const res = await api("/api/cleanup", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ path_ids: ids, dry_run: true }),
+        });
+        document.getElementById("cleanupSummary").innerHTML =
+          `共选中 <b>${res.requested}</b> 项，通过护栏校验 <b>${res.eligible_or_done}</b> 项，预计安全释放 <b style="color:var(--success)">${res.total_reclaim_human}</b>（全部移入回收站，可随时还原）。`;
+        document.getElementById("cleanupDetails").innerHTML = (res.results || []).map(r => {
+          const it = currentItems.find(x => x.id === r.id);
+          const imp = it?.delete_impact ? `<div style="color:var(--danger); font-size:12px; margin-top:2px;">删除影响：${escapeHtml(it.delete_impact)}</div>` : "";
+          return `<div class="log-row"><b>[${r.status}]</b> ${r.size_human} · <span class="path-code">${escapeHtml(r.path)}</span><div class="muted">${escapeHtml(r.message)}</div>${imp}</div>`;
+        }).join("");
+        document.getElementById("btnConfirmRecycle").disabled = res.eligible_or_done === 0;
+        document.getElementById("cleanupModal").classList.add("show");
+      } catch (err) {
+        alert(err?.message || String(err));
+      }
     }
 
     async function executeBatchCleanup() {
@@ -1065,32 +1161,37 @@
     async function openMigrate(pathId) {
       migratingPathId = pathId;
       const item = currentItems.find(i => i.id === pathId);
-      document.getElementById("migrateSourceInfo").innerHTML =
-        `<b>待迁移源目录：</b><span class="path-code">${escapeHtml(item.path)}</span> <span class="muted">(${item.size_human})</span>`;
-      document.getElementById("migrateTargetInput").value = "";
-      document.getElementById("migratePreviewBox").textContent = "请在下方直接点选目标文件夹（或点推荐按钮），再点「先预览 (Dry-Run)」。";
-      document.getElementById("migratePreviewBox").style.color = "var(--text-2)";
-      document.getElementById("btnConfirmMigrate").disabled = true;
+      if (!item) return;
+      try {
+        document.getElementById("migrateSourceInfo").innerHTML =
+          `<b>待迁移源目录：</b><span class="path-code">${escapeHtml(item.path)}</span> <span class="muted">(${item.size_human})</span>`;
+        document.getElementById("migrateTargetInput").value = "";
+        document.getElementById("migratePreviewBox").textContent = "请在下方直接点选目标文件夹（或点推荐按钮），再点「先预览 (Dry-Run)」。";
+        document.getElementById("migratePreviewBox").style.color = "var(--text-2)";
+        document.getElementById("btnConfirmMigrate").disabled = true;
 
-      // 生成一键推荐目标盘按钮（排除源目录所在盘，支持任意多盘）
-      const otherDrives = currentDrives.filter(d => d.drive !== item.drive);
-      const qtBox = document.getElementById("quickTargets");
-      if (otherDrives.length) {
-        qtBox.innerHTML = otherDrives.map(d => {
-          const p1 = `${d.drive}\\AppCaches`;
-          const p2 = `${d.drive}\\MigratedData`;
-          return `
-            <button class="btn sm" data-p="${escapeHtml(p1)}" onclick="pickMigrateTarget(this.dataset.p)">⭐ ${escapeHtml(p1)}（剩余 ${d.free_human}）</button>
-            <button class="btn sm" data-p="${escapeHtml(p2)}" onclick="pickMigrateTarget(this.dataset.p)">📁 ${escapeHtml(p2)}</button>
-          `;
-        }).join("");
-        await browseFolder(otherDrives[0].root);
-      } else {
-        qtBox.innerHTML = `<span class="muted">未检测到其他数据分区</span>`;
-        await browseFolder("");
+        // 生成一键推荐目标盘按钮（排除源目录所在盘，支持任意多盘）
+        const otherDrives = currentDrives.filter(d => d.drive !== item.drive);
+        const qtBox = document.getElementById("quickTargets");
+        if (otherDrives.length) {
+          qtBox.innerHTML = otherDrives.map(d => {
+            const p1 = `${d.drive}\\AppCaches`;
+            const p2 = `${d.drive}\\MigratedData`;
+            return `
+              <button class="btn sm" data-p="${escapeHtml(p1)}" onclick="pickMigrateTarget(this.dataset.p)">⭐ ${escapeHtml(p1)}（剩余 ${d.free_human}）</button>
+              <button class="btn sm" data-p="${escapeHtml(p2)}" onclick="pickMigrateTarget(this.dataset.p)">📁 ${escapeHtml(p2)}</button>
+            `;
+          }).join("");
+          await browseFolder(otherDrives[0].root);
+        } else {
+          qtBox.innerHTML = `<span class="muted">未检测到其他数据分区</span>`;
+          await browseFolder("");
+        }
+
+        document.getElementById("migrateModal").classList.add("show");
+      } catch (err) {
+        alert(err?.message || String(err));
       }
-
-      document.getElementById("migrateModal").classList.add("show");
     }
 
     function pickMigrateTarget(pathStr) {
@@ -1585,7 +1686,9 @@
     }
 
     async function refreshAll() {
-      await Promise.all([loadOverview(), loadPaths(), loadLogs(), loadWatcherStatus()]);
+      try {
+        await Promise.all([loadOverview(), loadPaths(), loadLogs(), loadWatcherStatus()]);
+      } catch (e) {}
     }
 
     try {
@@ -1596,6 +1699,7 @@
     applyLanguage();
     refreshAll();
     pollScanOnce();
+    setInterval(pingBackend, 6000);
   </script>
 </body>
 </html>
