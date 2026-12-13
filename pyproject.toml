@@ -1,6 +1,6 @@
 [project]
 name = "disk-lineage-agent"
-version = "0.1.2"
-description = "全盘线索链管理与零 Token 常驻监听 Agent"
+version = "0.2.0"
+description = "Local Windows disk usage, software footprint and file change tracker"
 requires-python = ">=3.12"
 dependencies = []

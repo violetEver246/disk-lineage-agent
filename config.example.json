@@ -45,6 +45,7 @@
   },
   "llm": {
     "enabled": false,
+    "auto_download": false,
     "api_base": "https://dashscope.aliyuncs.com/compatible-mode/v1",
     "api_key_env": "DASHSCOPE_API_KEY",
     "model": "qwen-plus",
