@@ -219,29 +219,33 @@ BUILTIN_SOFTWARE_RULES: tuple[SoftwareRule, ...] = (
 
 
 # 任意盘符（A:~Z:）根目录下的受保护系统目录，全部锁死防误删
-ANY_DRIVE_FORBIDDEN_ROOT_DIRS: frozenset[str] = frozenset({
-    "windows",
-    "system volume information",
-    "$recycle.bin",
-    "recovery",
-    "boot",
-    "windowsapps",
-    "config.msi",
-    "msocache",
-    "wpsystem",
-    "wudownloadcache",
-})
+ANY_DRIVE_FORBIDDEN_ROOT_DIRS: frozenset[str] = frozenset(
+    {
+        "windows",
+        "system volume information",
+        "$recycle.bin",
+        "recovery",
+        "boot",
+        "windowsapps",
+        "config.msi",
+        "msocache",
+        "wpsystem",
+        "wudownloadcache",
+    }
+)
 
 # 任意盘符根目录下的受保护隐藏系统文件（严禁删除）
-SYSTEM_FORBIDDEN_FILENAMES: frozenset[str] = frozenset({
-    "pagefile.sys",
-    "hiberfil.sys",
-    "swapfile.sys",
-    "dumpstack.log",
-    "dumpstack.log.tmp",
-    "bootmgr",
-    "bootnxt",
-})
+SYSTEM_FORBIDDEN_FILENAMES: frozenset[str] = frozenset(
+    {
+        "pagefile.sys",
+        "hiberfil.sys",
+        "swapfile.sys",
+        "dumpstack.log",
+        "dumpstack.log.tmp",
+        "bootmgr",
+        "bootnxt",
+    }
+)
 
 
 def is_forbidden_path(path: str) -> bool:

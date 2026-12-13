@@ -12,9 +12,17 @@ import winreg
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from datetime import datetime
+from itertools import islice
 from pathlib import Path
 from typing import Any, Callable
 
+from .classify import (
+    CACHE_NAMES,
+    INSTALLER_EXTS,
+    VERSION_ROOTS,
+    classify_file,
+    conservative_directory,
+)
 from .config import REPORTS_DIR, is_self_protected_path
 from .db import LineageDB
 from .rules import LABEL_META, is_forbidden_path, match_builtin_rule
@@ -41,15 +49,23 @@ GENERIC_ENV_VARS = {
     "COMMONPROGRAMFILES(X86)",
 }
 
-INSTALLER_EXTS = {".exe", ".msi", ".msix", ".zip", ".7z", ".rar", ".iso"}
 EXEC_EXTS = {".exe", ".dll", ".pyd", ".node", ".cmd", ".bat", ".ps1", ".msi"}
-RUNTIME_DIR_NAMES = {"bin", "runtimes", "runtime", "lib", "libs", "venv", ".venv", "jre", "jdk", "node_modules"}
-CACHE_DIR_NAMES = {
-    "cache", "caches", "cacheddata", "gpucache", "code cache",
-    "dxcache", "glcache", "shadercache", "temp", "tmp", "logs",
-    "crashdumps", "updates", "pending", "_cacache", "_logs",
+RUNTIME_DIR_NAMES = {
+    "bin",
+    "runtimes",
+    "runtime",
+    "lib",
+    "libs",
+    "venv",
+    ".venv",
+    "jre",
+    "jdk",
+    "node_modules",
 }
-VERSION_NAME_RE = re.compile(r"(?:^|[.\-_vV\s])(\d+(?:\.\d+){1,3}|v\d+|20\d{2}(?:\.\d+)?|python\d{2,3})(?:$|[.\-_\s])", re.IGNORECASE)
+CACHE_DIR_NAMES = CACHE_NAMES
+VERSION_NAME_RE = re.compile(
+    r"(?:^|[.\-_vV\s])(\d+(?:\.\d+){1,3}|v\d+|20\d{2}(?:\.\d+)?|python\d{2,3})(?:$|[.\-_\s])", re.IGNORECASE
+)
 
 
 def build_delete_impact(label: str, path_str: str, what_is_it: str = "") -> str:
@@ -59,29 +75,21 @@ def build_delete_impact(label: str, path_str: str, what_is_it: str = "") -> str:
         if low.endswith("hiberfil.sys"):
             return "不要手动删文件！若你平时只用「关机/睡眠」、几乎不用「休眠」，管理员运行 powercfg -h off 即可安全释放，不影响正常开关机。"
         if low.endswith("pagefile.sys"):
-            return "严禁删除！强行删除会导致内存不足闪退或系统崩溃；只能通过 Windows 高级系统设置迁移到 D 盘。"
+            return (
+                "严禁删除！强行删除会导致内存不足闪退或系统崩溃；只能通过 Windows 高级系统设置迁移到 D 盘。"
+            )
         return "严禁删除！属于 Windows 核心组件，强行删除会导致蓝屏、无法开机或系统异常。"
     if label == "rebuildable_cache":
-        if any(k in low for k in ("pip", "\\uv")):
-            return "几乎无影响（放心删）：已装好的 Python 环境全部正常；仅以后新建环境装新库时需要重新联网下载（多等几秒）。"
-        if any(k in low for k in ("npm-cache", "pnpm", "yarn")):
-            return "几乎无影响（放心删）：已装好的前端项目全部正常；仅以后新装依赖时需要重新联网下载。"
-        if ".m2" in low or ".gradle" in low:
-            return "近期不再用 IDEA 写 Java 可直接删！不影响已打包程序；若以后重新编译 Java 项目，会自动联网重新拉取依赖（首次构建稍慢，有内网私服包请改用迁移）。"
-        if ".nuget" in low:
-            return "近期不再用 VS 写 .NET 可直接删！若以后重新编译 .NET 项目，会自动联网重新拉取包（首次构建稍慢）。"
-        if any(k in low for k in ("temp", "tmp", "crashdumps")):
-            return "零影响（放心删）：纯临时垃圾，删完立刻腾出空间（正在占用的文件会自动跳过）。"
-        return "无数据丢失风险：删掉不影响软件本体和账号；仅下次启动软件时会自动重建缓存（首次加载可能慢几秒）。"
+        return "请关闭相关应用并核对内容。缓存可能需要联网重建，也可能包含尚未同步的数据。"
     if label == "installer":
-        return "若对应软件已经安装好，删掉安装包零影响！仅未来需要离线重装时才需重新下载。"
+        return "请确认已安装、能够重新获取且没有个人资料，再考虑回收。"
     if label == "orphan_residue":
         return "对应软件已卸载，删除通常无影响；请先确认里面没有你想留着的旧存档或导出文件。"
     if label == "user_asset":
         return "高风险（不可再生）：删除会直接丢掉你的个人代码、笔记、文档或资料，已加锁保护。"
     if label == "pending":
         return "用途未明（已保护）：怕误删你随手保存的草稿或文件，请先确认用途再改标处理。"
-    return "不可整目录删除（否则软件会打不开或丢配置）；但若下方列出了「冗余版本」或「缓存子目录」，可以直接精准清理那些子项！"
+    return "不可整目录删除（否则软件会打不开或丢配置）；仅对已核实用途的子目录进行操作。"
 
 
 def analyze_dir_insights(path: Path, fp: DirFingerprint, env_refs: dict[str, list[str]]) -> dict[str, Any]:
@@ -93,9 +101,9 @@ def analyze_dir_insights(path: Path, fp: DirFingerprint, env_refs: dict[str, lis
         for child_name in fp.child_dirs:
             child_path = path / child_name
             low_c = child_name.lower()
-            if low_c in CACHE_DIR_NAMES or "cache" in low_c:
+            if low_c in CACHE_DIR_NAMES:
                 sub_caches.append(child_name)
-            if VERSION_NAME_RE.search(child_name):
+            if path.name.lower() in VERSION_ROOTS and VERSION_NAME_RE.search(child_name):
                 matched_env = _match_env_refs(child_path, env_refs)
                 versioned_children.append(
                     {
@@ -113,28 +121,16 @@ def analyze_dir_insights(path: Path, fp: DirFingerprint, env_refs: dict[str, lis
         if active_versions:
             redundant_versions = [v["name"] for v in versioned_children if not v["is_active"]]
         else:
-            sorted_v = sorted(v["name"] for v in versioned_children)
+            sorted_v = sorted(
+                (v["name"] for v in versioned_children), key=lambda n: tuple(map(int, re.findall(r"\d+", n)))
+            )
             active_versions = [sorted_v[-1]]
             redundant_versions = sorted_v[:-1]
 
     # 生成可直接展示在主列表上的精准清理子项（带真实体积与删除影响）
     sub_actions: list[dict[str, Any]] = []
     if not is_forbidden_path(str(path)):
-        for rname in redundant_versions[:5]:
-            cp = path / rname
-            if cp.exists() and not is_reparse_point(cp):
-                csz, _ = calc_dir_size_readonly(cp, max_files=15_000, max_seconds=0.5)
-                sub_actions.append(
-                    {
-                        "name": rname,
-                        "path": str(cp),
-                        "kind": "redundant_version",
-                        "kind_zh": "疑似冗余版本",
-                        "size_bytes": csz,
-                        "size_human": format_bytes(csz),
-                        "impact": f"当前系统环境变量在用/最新版本为「{', '.join(active_versions)}」；删除该旧/冗余版本不影响默认环境，仅当某个老项目在 IDE 中硬编码指定了此版本路径时才需重新切换。",
-                    }
-                )
+        # 版本号不能证明没有项目依赖，版本候选仅展示。
         for cname in sorted(set(sub_caches))[:5]:
             if cname in redundant_versions:
                 continue
@@ -150,7 +146,7 @@ def analyze_dir_insights(path: Path, fp: DirFingerprint, env_refs: dict[str, lis
                             "kind_zh": "可重建缓存子目录",
                             "size_bytes": csz,
                             "size_human": format_bytes(csz),
-                            "impact": "低风险：仅清理该软件内部的缓存/着色器/日志子目录，不影响软件本体与账号数据；下次启动时会自动重建，首次加载可能稍慢几秒。",
+                            "impact": "基于目录名称识别。请关闭应用，确认无离线资料后再处理，重建缓存可能需要联网。",
                         }
                     )
 
@@ -241,7 +237,19 @@ class DirFingerprint:
         tokens: set[str] = set()
         for name in self.child_dirs + self.grandchild_dirs:
             t = normalize_token(name)
-            if len(t) >= 3 and t not in {"bin", "lib", "app", "src", "data", "cache", "temp", "logs", "runtimes", "default", "common"}:
+            if len(t) >= 3 and t not in {
+                "bin",
+                "lib",
+                "app",
+                "src",
+                "data",
+                "cache",
+                "temp",
+                "logs",
+                "runtimes",
+                "default",
+                "common",
+            }:
                 tokens.add(t)
         return tokens
 
@@ -258,7 +266,7 @@ def probe_dir_fingerprint(path: Path, max_entries_per_dir: int = 80) -> DirFinge
         return fp
 
     try:
-        level1 = list(os.scandir(path))[:max_entries_per_dir]
+        level1 = list(islice(os.scandir(path), max_entries_per_dir))
     except OSError:
         return fp
 
@@ -274,7 +282,7 @@ def probe_dir_fingerprint(path: Path, max_entries_per_dir: int = 80) -> DirFinge
                     fp.cache_markers.append(name1)
                 # 钻取第 2 层
                 try:
-                    for e2 in list(os.scandir(e1.path))[:40]:
+                    for e2 in islice(os.scandir(e1.path), 40):
                         name2 = e2.name
                         low2 = name2.lower()
                         if e2.is_dir(follow_symlinks=False):
@@ -329,6 +337,7 @@ def collect_installed_apps() -> list[InstalledApp]:
 
                 try:
                     with winreg.OpenKey(root_key, child_name) as item_key:
+
                         def read_val(name: str) -> str:
                             try:
                                 val, _ = winreg.QueryValueEx(item_key, name)
@@ -363,8 +372,18 @@ def collect_installed_apps() -> list[InstalledApp]:
                             for part in re.split(r"[\s\-_.,()]+", raw.lower()):
                                 pt = normalize_token(part)
                                 if len(pt) >= 3 and pt not in {
-                                    "inc", "ltd", "llc", "corp", "corporation",
-                                    "software", "technologies", "microsoft", "windows", "update", "health", "tools",
+                                    "inc",
+                                    "ltd",
+                                    "llc",
+                                    "corp",
+                                    "corporation",
+                                    "software",
+                                    "technologies",
+                                    "microsoft",
+                                    "windows",
+                                    "update",
+                                    "health",
+                                    "tools",
                                 }:
                                     tokens.add(pt)
 
@@ -388,7 +407,11 @@ def collect_start_menu_tokens() -> dict[str, str]:
     tokens: dict[str, str] = {}
     roots = [
         Path(os.environ.get("APPDATA", "")) / "Microsoft" / "Windows" / "Start Menu" / "Programs",
-        Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData")) / "Microsoft" / "Windows" / "Start Menu" / "Programs",
+        Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData"))
+        / "Microsoft"
+        / "Windows"
+        / "Start Menu"
+        / "Programs",
     ]
     for root in roots:
         try:
@@ -416,7 +439,9 @@ def collect_running_process_paths() -> list[tuple[str, str]]:
     try:
         proc = subprocess.run(
             [
-                "powershell", "-NoProfile", "-Command",
+                "powershell",
+                "-NoProfile",
+                "-Command",
                 "Get-Process | Where-Object {$_.Path} | Select-Object Name, Path | ConvertTo-Json -Compress",
             ],
             capture_output=True,
@@ -514,15 +539,23 @@ def calc_dir_size_readonly(
     truncated = False
     drive = path.drive.upper() or "?"
     while stack:
-        if (max_files is not None and file_count >= max_files) or (deadline is not None and time.monotonic() >= deadline):
+        if (max_files is not None and file_count >= max_files) or (
+            deadline is not None and time.monotonic() >= deadline
+        ):
             truncated = True
             break
         current = stack.pop()
         try:
             with os.scandir(current) as it:
-                for entry in it:
+                for index, entry in enumerate(it):
+                    if deadline is not None and index % 128 == 0 and time.monotonic() >= deadline:
+                        return total, True
                     try:
-                        if entry.is_symlink() or is_reparse_point(entry.path):
+                        if (
+                            entry.is_symlink()
+                            or entry.stat(follow_symlinks=False).st_file_attributes
+                            & FILE_ATTRIBUTE_REPARSE_POINT
+                        ):
                             continue
                         if entry.is_file(follow_symlinks=False):
                             fsize = entry.stat(follow_symlinks=False).st_size
@@ -546,13 +579,15 @@ def calc_dir_size_readonly(
                         elif entry.is_dir(follow_symlinks=False):
                             stack.append(Path(entry.path))
                     except OSError:
-                        continue
+                        truncated = True
         except OSError:
-            continue
+            truncated = True
     return total, truncated
 
 
-def _match_installed_app(dir_name: str, child_tokens: set[str], apps: list[InstalledApp]) -> InstalledApp | None:
+def _match_installed_app(
+    dir_name: str, child_tokens: set[str], apps: list[InstalledApp]
+) -> InstalledApp | None:
     candidates = {normalize_token(dir_name)} | child_tokens
     candidates = {c for c in candidates if len(c) >= 3}
     for tok in candidates:
@@ -578,6 +613,23 @@ def _match_running_processes(dir_path: Path, procs: list[tuple[str, str]]) -> li
         if ppath.lower().startswith(norm + "\\"):
             matched.append(pname)
     return sorted(set(matched))
+
+
+def index_artifact(db: LineageDB, eid: int, p: Path, size: int) -> None:
+    role, label, category, impact = classify_file(p)
+    db.upsert_path(
+        entity_id=eid,
+        path=str(p),
+        role=role,
+        size_bytes=size,
+        risk_level="safe" if label == "installer" else "caution",
+        label=label,
+        what_is_it=f"{category} ({p.suffix})",
+        purpose=impact,
+        delete_impact=impact,
+        evidence=f"{p.parent} · {format_bytes(size)}",
+        recommendation=impact,
+    )
 
 
 def _scan_downloads_and_desktop(db: LineageDB, user_profile: Path) -> int:
@@ -607,18 +659,7 @@ def _scan_downloads_and_desktop(db: LineageDB, user_profile: Path) -> int:
                         status="downloaded",
                         install_drive=p.drive.upper(),
                     )
-                    db.upsert_path(
-                        entity_id=eid,
-                        path=str(p),
-                        role="installer" if ext in {".exe", ".msi", ".msix"} else "download_artifact",
-                        size_bytes=size,
-                        risk_level="safe" if ext in {".exe", ".msi", ".msix"} else "migrate",
-                        label="installer",
-                        what_is_it=f"下载的{'安装包' if ext in {'.exe', '.msi', '.msix'} else '大型文件/压缩包'} ({ext or '无扩展名'})",
-                        purpose=rule.purpose if rule else "用于安装软件或临时解压/传输；若已安装或归档完毕通常无需留在 C 盘。",
-                        evidence=f"位于下载目录 Downloads（大小 {format_bytes(size)}）",
-                        recommendation=rule.migration_strategy if rule else "如已完成安装/解压，可移入回收站清理或归档到数据盘。",
-                    )
+                    index_artifact(db, eid, p, size)
                     added += 1
         except OSError:
             pass
@@ -673,7 +714,7 @@ def run_full_scan(
     r"""
     执行四维全盘只读扫描：
     - mode='quick': 快速模式（单目录 2s 采样，适合日常快速刷新）
-    - mode='full':  首次精确建档模式（无时间/文件数截断，多线程全量统计 + C:\Windows + 超大单文件 Top 60 + 全盘空间对账）
+    - mode='full':  完整扫描模式（无时间/文件数截断，多线程全量统计 + C:\Windows + 超大单文件 Top 500 + 全盘空间对账）
     """
     is_exact = mode == "full"
     dir_max_files = None if is_exact else 80_000
@@ -695,6 +736,7 @@ def run_full_scan(
     running_procs = collect_running_process_paths()
     user_profile = Path(os.environ.get("USERPROFILE", Path.home()))
     home_tool_dirs = collect_user_home_tool_dirs(user_profile)
+    observations = {}
     collected_large_files: list[dict[str, Any]] = []
     blackholes: list[dict[str, Any]] = []
 
@@ -708,52 +750,65 @@ def run_full_scan(
             for entry in os.scandir(root):
                 if not entry.is_dir(follow_symlinks=False):
                     continue
-                if entry.name.startswith("$") or entry.name.lower() in {"system volume information", "recovery"}:
+                if entry.name.startswith("$") or entry.name.lower() in {
+                    "system volume information",
+                    "recovery",
+                }:
                     continue
                 tok = normalize_token(entry.name)
                 if len(tok) >= 3:
                     non_c_tool_dirs[tok] = Path(entry.path)
                 for part in re.split(r"[\s\-_.,()]+", entry.name.lower()):
                     pt = normalize_token(part)
-                    if len(pt) >= 4 and pt not in {"program", "files", "tool", "tools", "download", "launcher"}:
+                    if len(pt) >= 4 and pt not in {
+                        "program",
+                        "files",
+                        "tool",
+                        "tools",
+                        "download",
+                        "launcher",
+                    }:
                         non_c_tool_dirs.setdefault(pt, Path(entry.path))
         except OSError:
             continue
 
     # 1. 将全盘已安装软件写入实体表，并计算其安装目录的真实体积（修复 0 B 问题）
     app_entity_ids: dict[str, int] = {}
-    for app in apps:
-        eid = db.upsert_entity(
-            canonical_key=app.canonical_key,
-            name=app.name,
-            kind="software",
-            publisher=app.publisher,
-            version=app.version,
-            status="active",
-            install_drive=app.install_drive,
-        )
-        app_entity_ids[app.canonical_key] = eid
-        if app.install_location:
-            try:
-                app_dir = Path(app.install_location)
-                exists_ok = app_dir.exists()
-            except OSError:
-                exists_ok = False
-            if exists_ok:
-                app_size, _ = calc_dir_size_readonly(app_dir, max_files=30_000, max_seconds=0.8)
-                db.upsert_path(
-                    entity_id=eid,
-                    path=app.install_location,
-                    role="app_root",
-                    size_bytes=app_size,
-                    risk_level="caution",
-                    label="active_app",
-                    what_is_it=f"已安装软件本体「{app.name}」",
-                    purpose=f"程序主运行目录（发布者: {app.publisher or '未知'}，版本: {app.version or '未知'}）。",
-                    evidence=f"注册表已安装程序（位于 {app.install_drive or '本机'}）",
-                    recommendation="软件本体目录，如需移除请走系统正常卸载流程。",
-                    is_reparse_point=is_reparse_point(app.install_location),
-                )
+    installations = set()
+    with db.atomic():
+        for app in apps:
+            eid = db.upsert_entity(
+                canonical_key=app.canonical_key,
+                name=app.name,
+                kind="software",
+                publisher=app.publisher,
+                version=app.version,
+                status="active",
+                install_drive=app.install_drive,
+            )
+            app_entity_ids[app.canonical_key] = eid
+            if app.install_location:
+                try:
+                    app_dir = Path(app.install_location)
+                    exists_ok = app_dir.exists()
+                except OSError:
+                    exists_ok = False
+                if exists_ok:
+                    installations.add(app_dir)
+                    app_size = 0
+                    db.upsert_path(
+                        entity_id=eid,
+                        path=app.install_location,
+                        role="app_root",
+                        size_bytes=app_size,
+                        risk_level="caution",
+                        label="active_app",
+                        what_is_it=f"已安装软件本体「{app.name}」",
+                        purpose=f"程序主运行目录（发布者: {app.publisher or '未知'}，版本: {app.version or '未知'}）。",
+                        evidence=f"注册表已安装程序（位于 {app.install_drive or '本机'}）",
+                        recommendation="软件本体目录，如需移除请走系统正常卸载流程。",
+                        is_reparse_point=is_reparse_point(app.install_location),
+                    )
 
     # 2. 扫描 C 盘重点目录（补全 AppData\LocalLow、Program Files、隐藏系统大文件）
     c_target_roots = [
@@ -872,12 +927,18 @@ def run_full_scan(
         }
         report_progress("精确统计系统目录", 15, 100, "正在统计 C:\\Windows 空间分布（不修改任何系统文件）...")
         try:
-            win_subdirs = [Path(e.path) for e in os.scandir(win_root) if e.is_dir(follow_symlinks=False) and not is_reparse_point(e.path)]
+            win_subdirs = [
+                Path(e.path)
+                for e in os.scandir(win_root)
+                if e.is_dir(follow_symlinks=False) and not is_reparse_point(e.path)
+            ]
         except OSError:
             win_subdirs = []
 
         def _measure_win(wp: Path) -> tuple[Path, int]:
-            sz, _ = calc_dir_size_readonly(wp, max_files=None, max_seconds=None, collect_large_files=collected_large_files)
+            sz, _ = calc_dir_size_readonly(
+                wp, max_files=None, max_seconds=None, collect_large_files=collected_large_files
+            )
             return wp, sz
 
         with ThreadPoolExecutor(max_workers=6) as pool:
@@ -912,7 +973,7 @@ def run_full_scan(
                         label="system_core",
                         what_is_it=f"Windows 系统目录 ({wp.name})",
                         purpose="操作系统核心文件、更新组件或安装缓存。",
-                        evidence="首次精确建档扫描（系统核心目录，已加锁保护）",
+                        evidence="完整扫描扫描（系统核心目录，已加锁保护）",
                         recommendation=adv,
                     )
 
@@ -939,7 +1000,12 @@ def run_full_scan(
                 continue
             c_candidates.append((p, default_role))
 
-    report_progress("扫描 C 盘目录与指纹", 30, 100, f"共 {len(c_candidates)} 个 C 盘目录（{'精确无截断' if is_exact else '快速采样'}）...")
+    report_progress(
+        "扫描 C 盘目录与指纹",
+        30,
+        100,
+        f"共 {len(c_candidates)} 个 C 盘目录（{'精确无截断' if is_exact else '快速采样'}）...",
+    )
 
     def _measure_c_dir(item: tuple[Path, str]) -> tuple[Path, str, int, bool]:
         p, role = item
@@ -963,13 +1029,20 @@ def run_full_scan(
             done_cnt += 1
             if done_cnt % 10 == 0 or done_cnt == len(c_candidates):
                 pct = 30 + int(35 * done_cnt / max(1, len(c_candidates)))
-                report_progress("扫描 C 盘目录与指纹", pct, 100, f"已完成 {done_cnt}/{len(c_candidates)} 个 C 盘目录")
+                report_progress(
+                    "扫描 C 盘目录与指纹", pct, 100, f"已完成 {done_cnt}/{len(c_candidates)} 个 C 盘目录"
+                )
 
     c_accounted_bytes = windows_accounted_bytes + sum(
-        b["size_bytes"] for b in blackholes if str(b["path"]).upper().startswith("C:\\") and not str(b["path"]).lower().startswith("c:\\windows\\")
+        b["size_bytes"]
+        for b in blackholes
+        if str(b["path"]).upper().startswith("C:\\")
+        and not str(b["path"]).lower().startswith("c:\\windows\\")
     )
 
     for p, default_role, size_bytes, truncated in c_measured:
+        if not truncated:
+            observations[p] = size_bytes
         c_accounted_bytes += size_bytes
         if size_bytes < min_size_bytes and not truncated:
             continue
@@ -988,7 +1061,7 @@ def run_full_scan(
 
         # 横向串联：检查内部子目录是否命中用户主目录或数据盘的活跃工具（如 AppX <-> .appx，GameLauncher <-> D:\GameLauncher）
         linked_home_tools: list[tuple[str, Path]] = []
-        for tok in ({normalize_token(entry_name)} | child_tokens):
+        for tok in {normalize_token(entry_name)} | child_tokens:
             if tok in home_tool_dirs and home_tool_dirs[tok].resolve() != p.resolve():
                 linked_home_tools.append((tok, home_tool_dirs[tok]))
             if tok in non_c_tool_dirs and non_c_tool_dirs[tok].resolve() != p.resolve():
@@ -996,14 +1069,14 @@ def run_full_scan(
 
         # 补充入口：开始菜单快捷方式匹配
         matched_shortcuts: list[str] = []
-        for tok in ({normalize_token(entry_name)} | child_tokens):
+        for tok in {normalize_token(entry_name)} | child_tokens:
             if tok in start_menu_tokens:
                 matched_shortcuts.append(start_menu_tokens[tok])
         matched_shortcuts = sorted(set(matched_shortcuts))[:3]
 
         evidence_parts: list[str] = []
         if truncated and not reparse:
-            evidence_parts.append("快速模式采样下限（切换「首次精确建档」可获 100% 真实体积）")
+            evidence_parts.append("部分统计（采样或权限受限）")
         if fp.child_dirs:
             evidence_parts.append(f"内部子目录: {', '.join(fp.child_dirs[:4])}")
         if fp.has_runtime_or_exec:
@@ -1048,7 +1121,7 @@ def run_full_scan(
             if insights["redundant_versions"]:
                 recommendation = (
                     f"检测到多个并存版本！当前在用/最新: {', '.join(insights['active_versions'])}；"
-                    f"建议点「深度思考」将冗余版本（{', '.join(insights['redundant_versions'])}）移入回收站释放空间。"
+                    f"请在版本管理器中核实（{', '.join(insights['redundant_versions'])}）的使用情况。"
                 )
             elif insights["sub_caches"]:
                 recommendation = (
@@ -1073,11 +1146,17 @@ def run_full_scan(
             if matched_app and matched_app.install_drive and matched_app.install_drive != "C:":
                 risk = "migrate"
                 what_is_it = f"跨盘软件「{matched_app.name}」的 C 盘数据/缓存目录"
-                purpose = f"为位于 {matched_app.install_drive} 的「{matched_app.name}」保存本地配置或运行缓存。"
+                purpose = (
+                    f"为位于 {matched_app.install_drive} 的「{matched_app.name}」保存本地配置或运行缓存。"
+                )
                 recommendation = f"软件本体在 {matched_app.install_drive}，但缓存落在 C 盘；建议改软件设置或使用无痛迁移到数据盘。"
             else:
                 risk = "caution"
-                ref_name = matched_app.name if matched_app else (matched_shortcuts[0] if matched_shortcuts else entry_name)
+                ref_name = (
+                    matched_app.name
+                    if matched_app
+                    else (matched_shortcuts[0] if matched_shortcuts else entry_name)
+                )
                 what_is_it = f"活跃软件/环境关联目录 ({ref_name})"
                 purpose = "被当前系统环境变量、快捷方式或已安装程序使用。"
                 recommendation = "关联活跃软件，建议先在软件内清理缓存，勿直接整目录删除。"
@@ -1085,10 +1164,16 @@ def run_full_scan(
             risk = "caution"
             label = "pending"
             what_is_it = f"用途待确认目录 ({entry_name})"
-            purpose = "暂未在注册表、进程、环境变量或知识库中查到明确归属，可能是便携软件、新工具数据或历史残留。"
+            purpose = (
+                "暂未在注册表、进程、环境变量或知识库中查到明确归属，可能是便携软件、新工具数据或历史残留。"
+            )
             evidence_parts.append("遵循「疑罪从无」原则 → 归入『待定』保护池，禁止误删")
             recommendation = "请点击「深度思考」查看内部目录树与线索后再人工改标，绝不盲目清理。"
 
+        if conservative_directory(p, label) != label:
+            label, risk = "pending", "caution"
+            what_is_it, purpose = f"待确认目录 ({p.name})", "仅名称匹配，不能确认整个目录均可重建。"
+            recommendation = "请先检查内容，默认保护。"
         if linked_home_tools:
             tool_tok, _ = linked_home_tools[0]
             entity_key = f"tool:{tool_tok}"
@@ -1129,7 +1214,7 @@ def run_full_scan(
             what_is_it=what_is_it,
             purpose=purpose,
             delete_impact=del_impact,
-            sub_actions=insights.get("sub_actions", []),
+            sub_actions=insights["sub_actions"] if label == "active_app" else [],
         )
         findings.append(
             {
@@ -1153,12 +1238,35 @@ def run_full_scan(
 
     # 3. 轻量索引 Downloads 安装包与 Desktop 待定项
     extra_indexed = _scan_downloads_and_desktop(db, user_profile)
+    for name in ("Downloads", "Desktop"):
+        folder = user_profile / name
+        if folder.is_dir() and not is_reparse_point(folder) and user_profile.drive.upper() == "C:":
+            size, partial = calc_dir_size_readonly(
+                folder, dir_max_files, dir_max_seconds, collected_large_files if is_exact else None
+            )
+            c_accounted_bytes += size
+            if not partial:
+                observations[folder] = size
 
     # 4. 全面扫描非 C 盘（D:\ 等）一级目录与 Program Files，写入线索库并做四维标注
     report_progress("扫描数据盘目录", 70, 100, "正在统计 D:\\ 等数据盘全部目录体积与超大单文件...")
     other_drive_dirs: list[dict[str, Any]] = []
     drive_accounted: dict[str, int] = {"C:": c_accounted_bytes}
-    personal_dir_hints = {"personal", "notes", "documents", "docs", "photo", "photos", "pictures", "music", "video", "videos", "study", "work", "backup"}
+    personal_dir_hints = {
+        "personal",
+        "notes",
+        "documents",
+        "docs",
+        "photo",
+        "photos",
+        "pictures",
+        "music",
+        "video",
+        "videos",
+        "study",
+        "work",
+        "backup",
+    }
     d_tasks: list[tuple[str, Path, str]] = []
     for drv in drives:
         if drv["drive"] == "C:":
@@ -1175,7 +1283,10 @@ def run_full_scan(
             except OSError:
                 continue
             for entry in entries:
-                if entry.name.startswith("$") or entry.name.lower() in {"system volume information", "recovery"}:
+                if entry.name.startswith("$") or entry.name.lower() in {
+                    "system volume information",
+                    "recovery",
+                }:
                     continue
                 p = Path(entry.path)
                 # 数据盘根目录下的单个文件：先拦截 pagefile.sys/hiberfil.sys 等隐藏系统文件，再纳入普通大文件/安装包
@@ -1186,6 +1297,18 @@ def run_full_scan(
                         fsize = entry.stat(follow_symlinks=False).st_size
                     except OSError:
                         continue
+                    if is_exact and fsize >= LARGE_FILE_THRESHOLD_BYTES and not is_forbidden_path(str(p)):
+                        cat, adv = classify_large_file(str(p))
+                        collected_large_files.append(
+                            dict(
+                                path=str(p),
+                                drive=drv["drive"],
+                                size_bytes=fsize,
+                                ext=ext,
+                                category=cat,
+                                advice=adv,
+                            )
+                        )
                     if low_fn in root_system_files or is_forbidden_path(str(p)):
                         if fsize >= min_size_bytes:
                             what_it, purpose_txt, rec_txt = root_system_files.get(
@@ -1211,7 +1334,8 @@ def run_full_scan(
                                 risk_level="forbidden",
                                 label="system_core",
                                 what_is_it=what_it,
-                                purpose=purpose_txt + "（Windows 默认隐藏受保护系统文件，资源管理器中通常不可见）",
+                                purpose=purpose_txt
+                                + "（Windows 默认隐藏受保护系统文件，资源管理器中通常不可见）",
                                 evidence=f"{drv['drive']}\\ 根目录隐藏系统文件（已加锁防误删）",
                                 recommendation=rec_txt,
                                 delete_impact=build_delete_impact("system_core", str(p)),
@@ -1221,6 +1345,8 @@ def run_full_scan(
                     if is_self_protected_path(p):
                         drive_accounted[drv["drive"]] = drive_accounted.get(drv["drive"], 0) + fsize
                         continue
+                    if ext not in INSTALLER_EXTS and fsize < 50 * 1024 * 1024:
+                        drive_accounted[drv["drive"]] += fsize
                     if ext in INSTALLER_EXTS or fsize >= 50 * 1024 * 1024:
                         rule = match_builtin_rule(p.name)
                         ename = rule.software_name if rule else p.stem
@@ -1231,19 +1357,7 @@ def run_full_scan(
                             status="downloaded",
                             install_drive=drv["drive"],
                         )
-                        db.upsert_path(
-                            entity_id=eid,
-                            path=str(p),
-                            role="installer" if ext in {".exe", ".msi", ".msix"} else "download_artifact",
-                            size_bytes=fsize,
-                            risk_level="safe" if ext in {".exe", ".msi", ".msix"} else "migrate",
-                            label="installer",
-                            what_is_it=f"数据盘中的{'安装包' if ext in {'.exe', '.msi', '.msix'} else '大型文件'} ({ext or '文件'})",
-                            purpose=rule.purpose if rule else "存放于数据盘根目录的安装包或大文件。",
-                            evidence=f"位于数据盘 {drv['drive']} 根目录（大小 {format_bytes(fsize)}）",
-                            recommendation="若对应软件已安装好，可直接移入回收站，或整理进专门的文件夹。",
-                            delete_impact=build_delete_impact("installer", str(p)),
-                        )
+                        index_artifact(db, eid, p, fsize)
                         drive_accounted[drv["drive"]] = drive_accounted.get(drv["drive"], 0) + fsize
                     continue
                 if not entry.is_dir(follow_symlinks=False):
@@ -1281,6 +1395,8 @@ def run_full_scan(
                 report_progress("扫描数据盘目录", pct, 100, f"已完成 {done_d}/{len(d_tasks)} 个数据盘目录")
 
     for drv_letter, p, srole, d_size, d_trunc in d_measured:
+        if not d_trunc:
+            observations[p] = d_size
         drive_accounted[drv_letter] = drive_accounted.get(drv_letter, 0) + d_size
         entry_name = p.name
         fp = probe_dir_fingerprint(p)
@@ -1292,7 +1408,7 @@ def run_full_scan(
 
         ev_parts: list[str] = [f"位于数据盘 {drv_letter}"]
         if d_trunc:
-            ev_parts.append("快速模式采样下限（切换「首次精确建档」可获 100% 真实体积）")
+            ev_parts.append("部分统计（采样或权限受限）")
         if fp.child_dirs:
             ev_parts.append(f"内部子目录: {', '.join(fp.child_dirs[:4])}")
         if fp.has_runtime_or_exec:
@@ -1306,7 +1422,9 @@ def run_full_scan(
             ev_parts.append(f"被环境变量精准引用: {', '.join(matched_env[:4])}")
 
         low_name = entry_name.lower()
-        if low_name in personal_dir_hints or any(k in low_name for k in ("personal", "note", "document", "工作", "笔记", "个人")):
+        if low_name in personal_dir_hints or any(
+            k in low_name for k in ("personal", "note", "document", "工作", "笔记", "个人")
+        ):
             lbl = "user_asset"
             rsk = "caution"
             what_it = f"数据盘个人资料/文档目录 ({entry_name})"
@@ -1349,12 +1467,15 @@ def run_full_scan(
                 install_drive=drv_letter,
             )
         )
+        if conservative_directory(p, lbl) != lbl:
+            lbl, rsk = "pending", "caution"
+            what_it, purp, rec = f"待确认目录 ({p.name})", "缺少可清理证据。", "请先核对内容，默认保护。"
         d_insights = analyze_dir_insights(p, fp, env_refs)
         if d_insights["redundant_versions"]:
             ev_parts.append(
                 f"检测到 {d_insights['version_count']} 个并存版本（当前在用/最新: {', '.join(d_insights['active_versions'])}；冗余候选: {', '.join(d_insights['redundant_versions'])}）"
             )
-            rec = f"检测到并存冗余版本（{', '.join(d_insights['redundant_versions'])}），可直接点击下方对应子项的「移入回收站」释放空间。"
+            rec = f"检测到并存冗余版本（{', '.join(d_insights['redundant_versions'])}），请到相应版本管理器核对项目依赖。"
         db.upsert_path(
             entity_id=eid,
             path=str(p),
@@ -1368,11 +1489,22 @@ def run_full_scan(
             what_is_it=what_it,
             purpose=purp,
             delete_impact=build_delete_impact(lbl, str(p), what_it),
-            sub_actions=d_insights.get("sub_actions", []),
+            sub_actions=d_insights["sub_actions"] if lbl == "active_app" else [],
         )
 
-    # 5. 保存超大单文件 Top 60、空间对账与隐形黑洞结果
-    if collected_large_files:
+    app_updates = []
+    for directory in installations:
+        measured = observations.get(directory)
+        if measured is None:
+            measured, _ = calc_dir_size_readonly(directory, max_files=30_000, max_seconds=0.8)
+        app_updates.append((measured, str(directory)))
+    with db.atomic():
+        db.conn.executemany(
+            "UPDATE paths SET size_bytes=? WHERE path=? COLLATE NOCASE AND role='app_root'", app_updates
+        )
+
+    # 5. 保存超大单文件 Top 500、空间对账与隐形黑洞结果
+    if is_exact:
         dedup_lf: dict[str, dict[str, Any]] = {}
         for lf in collected_large_files:
             dedup_lf[lf["path"].lower()] = lf
@@ -1400,7 +1532,7 @@ def run_full_scan(
             "note": (
                 "未计入部分通常来自：系统还原点(System Volume Information)、商店应用(WindowsApps)、回收站($Recycle.Bin)及低于阈值的零散文件。"
                 if is_exact
-                else "当前为快速采样模式（单目录 2s 上限）；运行「首次全盘精确建档」可消除采样差额。"
+                else "当前为快速采样模式（单目录 2s 上限）；运行「完整扫描」可减少采样差额。"
             ),
         }
 
@@ -1408,22 +1540,30 @@ def run_full_scan(
     db.set_meta("reconciliation", reconciliation)
     db.set_meta("blackholes", blackholes)
     if is_exact:
-        db.set_meta("baseline_status", {"completed": True, "completed_at": datetime.now().isoformat(timespec="seconds")})
+        db.set_meta(
+            "baseline_status",
+            {"completed": True, "completed_at": datetime.now().isoformat(timespec="seconds")},
+        )
 
     # 清理旧版扫描留下的 Windows 历史兼容性 0 B 联接记录，以及磁盘上已不存在的幽灵路径
-    db.conn.execute("DELETE FROM paths WHERE is_reparse_point = 1 AND size_bytes = 0 AND action_status != 'migrated'")
+    db.conn.execute(
+        "DELETE FROM paths WHERE is_reparse_point = 1 AND size_bytes = 0 AND action_status != 'migrated' AND user_confirmed=0"
+    )
+    db.conn.commit()
     stale_ids: list[int] = []
-    for row in db.conn.execute("SELECT id, path FROM paths WHERE action_status != 'recycled'").fetchall():
+    for row in db.conn.execute(
+        "SELECT id, path FROM paths WHERE action_status NOT IN ('recycled','missing')"
+    ).fetchall():
         rp = Path(row["path"])
         try:
             exists_now = rp.exists() or is_reparse_point(rp)
         except OSError:
             exists_now = True
-        if not exists_now:
+        if not exists_now and rp.anchor and Path(rp.anchor).exists():
             stale_ids.append(int(row["id"]))
     if stale_ids:
         placeholders = ",".join("?" for _ in stale_ids)
-        db.conn.execute(f"DELETE FROM paths WHERE id IN ({placeholders})", stale_ids)
+        db.conn.execute(f"UPDATE paths SET action_status='missing' WHERE id IN ({placeholders})", stale_ids)
     db.conn.commit()
 
     db.add_event(
@@ -1439,8 +1579,9 @@ def run_full_scan(
         used_llm=False,
     )
 
-    report_progress("完成", 100, 100, "全盘扫描与对账完成")
     report_path = _write_markdown_report(drives, apps, top_findings, other_drive_dirs)
+    db.save_snapshot(mode, observations, drives)
+    report_progress("完成", 100, 100, "扫描与对账完成")
     return {
         "mode": mode,
         "drives": drives,
@@ -1495,7 +1636,9 @@ def _write_markdown_report(
         desc_esc = f"{item['what_is_it']}：{item['purpose']}".replace("|", "\\|")
         ev_esc = (item["evidence"] or "-").replace("|", "\\|")
         rec_esc = (item["recommendation"] or "-").replace("|", "\\|")
-        lines.append(f"| {lbl_zh} | {item['size_human']} | `{path_esc}` | {desc_esc} | {ev_esc} | {rec_esc} |")
+        lines.append(
+            f"| {lbl_zh} | {item['size_human']} | `{path_esc}` | {desc_esc} | {ev_esc} | {rec_esc} |"
+        )
 
     if other_drive_dirs:
         lines.extend(["", "## 4. 数据盘一级目录索引（迁移选址参考）", ""])
@@ -1503,7 +1646,9 @@ def _write_markdown_report(
         for item in other_drive_dirs:
             by_drive.setdefault(item["drive"], []).append(item["name"])
         for drv, names in sorted(by_drive.items()):
-            lines.append(f"- **{drv}** ({len(names)} 个目录): " + ", ".join(f"`{n}`" for n in sorted(names)[:25]))
+            lines.append(
+                f"- **{drv}** ({len(names)} 个目录): " + ", ".join(f"`{n}`" for n in sorted(names)[:25])
+            )
 
     report_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return report_path

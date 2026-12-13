@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .classify import source_site
 from .db import LineageDB
 from .rules import LABEL_META, is_forbidden_path, match_builtin_rule
 from .scanner import (
@@ -53,6 +54,7 @@ def advise_for_download(
     source_url: str = "",
 ) -> AdviceResult:
     """三层漏斗建议器：先查已沉淀规则(0 Token) -> 再查内置规则(0 Token) -> 最后按需唤醒 LLM。"""
+    source_url = source_site(source_url)
     probe_text = f"{file_name} {source_url}"
     best_drive = _best_target_drive()
 
@@ -95,7 +97,8 @@ def advise_for_download(
     # 3. 按需唤醒大模型（仅当 config.json 开启且配置了 API Key）
     llm_cfg = cfg.get("llm", {})
     api_key = os.environ.get(llm_cfg.get("api_key_env", "OPENAI_API_KEY"), "").strip()
-    if llm_cfg.get("enabled") and api_key:
+    api_key = str(llm_cfg.get("api_key", "")).strip() or api_key
+    if llm_cfg.get("enabled") and llm_cfg.get("auto_download") is True and api_key:
         llm_res = _call_openai_compat(
             api_base=llm_cfg.get("api_base", "https://api.openai.com/v1"),
             api_key=api_key,
@@ -212,11 +215,7 @@ def _call_openai_compat(
         hint = str(parsed.get("default_cache_hint") or "未知")
         strat = str(parsed.get("migration_strategy") or "建议安装到数据盘。")
         risk = str(parsed.get("risk_level") or "migrate")
-        summary = (
-            f"[已唤醒 LLM 并沉淀规则] 识别为 {sw}。\n"
-            f"  预期缓存位置: {hint}\n"
-            f"  迁移建议: {strat}"
-        )
+        summary = f"[已唤醒 LLM 并沉淀规则] 识别为 {sw}。\n  预期缓存位置: {hint}\n  迁移建议: {strat}"
         return AdviceResult(
             software_name=sw,
             default_cache_hint=hint,
@@ -243,9 +242,11 @@ def deep_inspect_path(db: LineageDB, cfg: dict[str, Any], path_id: int) -> dict[
     tree_entries: list[dict[str, Any]] = []
     fp = probe_dir_fingerprint(target) if target.is_dir() else None
     env_refs = collect_env_path_refs()
-    insights = analyze_dir_insights(target, fp, env_refs) if (fp and target.is_dir()) else {
-        "version_count": 0, "active_versions": [], "redundant_versions": [], "sub_caches": []
-    }
+    insights = (
+        analyze_dir_insights(target, fp, env_refs)
+        if (fp and target.is_dir())
+        else {"version_count": 0, "active_versions": [], "redundant_versions": [], "sub_caches": []}
+    )
     redundant_set = set(insights["redundant_versions"])
     active_ver_set = set(insights["active_versions"])
     sub_cache_set = set(insights["sub_caches"])
@@ -275,7 +276,7 @@ def deep_inspect_path(db: LineageDB, cfg: dict[str, Any], path_id: int) -> dict[
                     sub_tag_zh = "当前在用/最新版本"
                 elif entry.name in redundant_set:
                     sub_tag = "redundant_version"
-                    sub_tag_zh = "疑似冗余版本(可清理)"
+                    sub_tag_zh = "版本候选，需核对依赖"
                 elif entry.name in sub_cache_set:
                     sub_tag = "sub_cache"
                     sub_tag_zh = "可重建缓存子目录"
@@ -286,7 +287,8 @@ def deep_inspect_path(db: LineageDB, cfg: dict[str, Any], path_id: int) -> dict[
                 can_recycle_sub = (
                     not parent_forbidden
                     and not is_forbidden_path(str(ep))
-                    and sub_tag in ("redundant_version", "sub_cache")
+                    and item["label"] == "active_app"
+                    and sub_tag == "sub_cache"
                 )
                 tree_entries.append(
                     {
@@ -343,21 +345,31 @@ def deep_inspect_path(db: LineageDB, cfg: dict[str, Any], path_id: int) -> dict[
         markers = fp.runtime_markers[:4] + fp.exec_samples[:3]
         reasons.append(f"⚠️ 内部检测到运行环境/可执行文件（{', '.join(markers)}），切勿整目录删除！")
     if related_paths:
-        reasons.append(f"🔗 跨目录线索链关联到 {len(related_paths)} 个相关路径（如 {related_paths[0]['path']}），说明并非孤立目录。")
+        reasons.append(
+            f"🔗 跨目录线索链关联到 {len(related_paths)} 个相关路径（如 {related_paths[0]['path']}），说明并非孤立目录。"
+        )
     if fp and fp.cache_markers and not fp.has_runtime_or_exec:
-        reasons.append(f"🧹 内部主要为缓存/日志子目录（{', '.join(fp.cache_markers[:4])}），可优先考虑只清理或迁移这些缓存子目录。")
+        reasons.append(
+            f"🧹 内部主要为缓存/日志子目录（{', '.join(fp.cache_markers[:4])}），可优先考虑只清理或迁移这些缓存子目录。"
+        )
     if not reasons:
-        reasons.append("ℹ️ 内部未发现明显系统运行环境，也未查到强关联软件；建议结合上方内部子目录列表人工确认，或开启 LLM 做深度语义判断。")
+        reasons.append(
+            "ℹ️ 内部未发现明显系统运行环境，也未查到强关联软件；建议结合上方内部子目录列表人工确认，或开启 LLM 做深度语义判断。"
+        )
 
     used_llm = False
     llm_analysis = ""
     llm_status = "disabled"
     llm_cfg = cfg.get("llm", {})
     key_env = llm_cfg.get("api_key_env", "OPENAI_API_KEY")
-    api_key = os.environ.get(key_env, "").strip() or str(llm_cfg.get("api_key", "")).strip()
+    api_key = str(llm_cfg.get("api_key", "")).strip() or os.environ.get(key_env, "").strip()
     if llm_cfg.get("enabled"):
-        if not api_key and "localhost" not in str(llm_cfg.get("api_base", "")) and "127.0.0.1" not in str(llm_cfg.get("api_base", "")):
-            llm_status = f"未检测到 API Key（请在环境变量设置 {key_env}，或在 config.json 中配置）"
+        if (
+            not api_key
+            and "localhost" not in str(llm_cfg.get("api_base", ""))
+            and "127.0.0.1" not in str(llm_cfg.get("api_base", ""))
+        ):
+            llm_status = f"未检测到 API Key（请在环境变量设置 {key_env}，或在 AI 设置中临时输入）"
         else:
             llm_analysis, err = _call_llm_deep_inspect(
                 api_base=llm_cfg.get("api_base", "https://api.openai.com/v1"),
@@ -416,7 +428,10 @@ def _call_llm_deep_inspect(
         "model": model,
         "temperature": 0.2,
         "messages": [
-            {"role": "system", "content": "你是严谨的 Windows 文件生命周期专家，宁可保守保护也绝不误导用户删除运行环境。"},
+            {
+                "role": "system",
+                "content": "你是严谨的 Windows 文件生命周期专家，宁可保守保护也绝不误导用户删除运行环境。",
+            },
             {"role": "user", "content": prompt},
         ],
     }

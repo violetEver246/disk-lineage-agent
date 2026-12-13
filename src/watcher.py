@@ -9,9 +9,16 @@ from pathlib import Path
 from typing import Any
 
 from .advisor import AdviceResult, advise_for_download
+from .classify import classify_file, source_site
 from .db import LineageDB
 from .rules import match_builtin_rule
-from .scanner import InstalledApp, collect_installed_apps, format_bytes, normalize_token
+from .scanner import (
+    InstalledApp,
+    collect_installed_apps,
+    format_bytes,
+    is_reparse_point,
+    normalize_token,
+)
 
 
 @dataclass
@@ -35,7 +42,7 @@ def read_zone_identifier_url(file_path: Path) -> str:
                     host_url = line.split("=", 1)[1].strip()
                 elif line.startswith("ReferrerUrl="):
                     referrer_url = line.split("=", 1)[1].strip()
-            return host_url or referrer_url
+            return source_site(host_url or referrer_url)
     except OSError:
         return ""
 
@@ -82,6 +89,7 @@ def record_silent_pending_item(db: LineageDB, item_path: Path) -> None:
         status="pending",
         install_drive=item_path.drive.upper(),
     )
+    old_size = _indexed_size(db, item_path)
     path_id = db.upsert_path(
         entity_id=entity_id,
         path=str(item_path),
@@ -95,8 +103,7 @@ def record_silent_pending_item(db: LineageDB, item_path: Path) -> None:
         evidence=f"哨兵捕获新建项（{item_path.parent.name}）→ 自动静默归入『待定』池保护",
         recommendation="已静默标记为待定，绝不自动清理；需要时可在 Web 控制台一键定位或改标。",
     )
-    if size_bytes > 0:
-        db.increment_parent_size(str(item_path), size_bytes)
+    db.increment_parent_size(str(item_path), size_bytes - old_size)
     db.add_event(
         event_type="silent_pending_tagged",
         entity_id=entity_id,
@@ -136,31 +143,7 @@ def process_detected_file(
     )
 
     ext = file_path.suffix.lower()
-    if ext in {".exe", ".msi", ".msix"}:
-        role = "installer"
-        label = "installer"
-        category_zh = "安装包"
-        delete_impact = "若对应软件已安装完成，删掉安装包对已装软件零影响；仅未来离线重装时才需重新下载。"
-    elif ext in {".gguf", ".safetensors", ".ckpt"}:
-        role = "ai_model"
-        label = "pending"
-        category_zh = "AI 模型权重"
-        delete_impact = "模型权重文件体积大、重新下载耗时长；请先确认是否正在被本地 AI 工具引用，建议优先迁移到数据盘。"
-    elif ext in {".iso", ".img"}:
-        role = "disk_image"
-        label = "installer"
-        category_zh = "系统/软件镜像"
-        delete_impact = "系统或软件安装镜像，安装完成后一般不再需要，可移入回收站或归档到数据盘。"
-    elif ext in {".zip", ".7z", ".rar", ".tar", ".gz"}:
-        role = "archive"
-        label = "installer"
-        category_zh = "压缩归档包"
-        delete_impact = "若内部内容已解压到别处，删除原压缩包不影响已解压文件；未解压请先确认或迁移到数据盘。"
-    else:
-        role = "download_artifact"
-        label = "pending"
-        category_zh = "下载大文件"
-        delete_impact = "刚下载的大型文件，暂标为『待定』防误删，建议先定位确认用途后再迁移或清理。"
+    role, label, category_zh, delete_impact = classify_file(file_path)
 
     canonical_key = f"dl:{normalize_token(advice.software_name or file_path.stem)}"
 
@@ -172,6 +155,7 @@ def process_detected_file(
         install_drive=file_path.drive.upper(),
         notes=advice.default_cache_hint,
     )
+    old_size = _indexed_size(db, file_path)
     path_id = db.upsert_path(
         entity_id=entity_id,
         path=str(file_path),
@@ -193,8 +177,10 @@ def process_detected_file(
             category=category_zh,
             advice=advice.migration_strategy,
         )
-    if size_bytes > 0:
-        db.increment_parent_size(str(file_path), size_bytes)
+    else:
+        db.conn.execute("DELETE FROM large_files WHERE path=? COLLATE NOCASE", (str(file_path),))
+        db.conn.commit()
+    db.increment_parent_size(str(file_path), size_bytes - old_size)
     db.add_event(
         event_type="download_detected",
         entity_id=entity_id,
@@ -263,9 +249,10 @@ def _check_registry_diff(
                     recommendation="若刚使用下载目录中的安装包完成安装，现在可安全清理该安装包。",
                 )
             rule = match_builtin_rule(app.name)
-            advice_text = (
-                f"检测到新安装软件「{app.name}」（位于 {app.install_drive or '未知盘'}）。"
-                + (f" 预期缓存位置: {rule.default_cache_hint}；建议: {rule.migration_strategy}" if rule else " 建议留意其后续在 C 盘生成的缓存目录。")
+            advice_text = f"检测到新安装软件「{app.name}」（位于 {app.install_drive or '未知盘'}）。" + (
+                f" 预期缓存位置: {rule.default_cache_hint}；建议: {rule.migration_strategy}"
+                if rule
+                else " 建议留意其后续在 C 盘生成的缓存目录。"
             )
             db.add_event(
                 event_type="software_installed",
@@ -302,6 +289,40 @@ def _check_registry_diff(
     return current_apps
 
 
+def _indexed_size(db, path):
+    row = db.conn.execute(
+        "SELECT size_bytes FROM paths WHERE path=? COLLATE NOCASE AND action_status NOT IN ('recycled','missing')",
+        (str(path),),
+    ).fetchone()
+    return row[0] if row else 0
+
+
+def _snapshot(directory, downloads, ignore):
+    result = {}
+    with os.scandir(directory) as entries:
+        for entry in entries:
+            p = Path(entry.path)
+            if p.suffix.lower() in ignore or p.name.startswith("~$"):
+                continue
+            if entry.is_symlink() or (downloads and not entry.is_file(follow_symlinks=False)):
+                continue
+            st = entry.stat(follow_symlinks=False)
+            if st.st_file_attributes & 0x400:
+                continue
+            result[p] = (st.st_size, st.st_mtime_ns) if entry.is_file(follow_symlinks=False) else (0, 0)
+    return result
+
+
+def _removed(db, p):
+    if p.exists():
+        return
+    with db.atomic():
+        size = _indexed_size(db, p)
+        db.mark_removed(p, "missing", "监听时发现原路径已消失")
+        db.increment_parent_size(str(p), -size)
+        db.add_event("watch_removed", path=str(p), advice="已同步移除或重命名的路径。")
+
+
 def run_download_watcher(
     db: LineageDB,
     cfg: dict[str, Any],
@@ -323,20 +344,11 @@ def run_download_watcher(
     ignore_exts = {e.lower() for e in watch_cfg.get("ignore_extensions", [])}
     notify = bool(watch_cfg.get("desktop_notify", True))
 
-    known_downloads: set[str] = set()
-    for d in download_dirs:
+    roots = {d: d in download_dirs for d in download_dirs + workspace_dirs if not is_reparse_point(d)}
+    known = {}
+    for d, downloads in roots.items():
         try:
-            for entry in os.scandir(d):
-                if entry.is_file(follow_symlinks=False):
-                    known_downloads.add(entry.path.lower())
-        except OSError:
-            continue
-
-    known_workspace: set[str] = set()
-    for d in workspace_dirs:
-        try:
-            for entry in os.scandir(d):
-                known_workspace.add(entry.path.lower())
+            known[d] = _snapshot(d, downloads, ignore_exts)
         except OSError:
             continue
 
@@ -344,71 +356,50 @@ def run_download_watcher(
     last_reg_check = time.monotonic()
     pending_downloads: dict[str, PendingFile] = {}
 
-    print("🚀 24h 零 Token 全盘接管哨兵已启动（按 Ctrl+C 退出）")
+    print("🚀 本地目录哨兵已启动（按 Ctrl+C 退出）")
     for d in download_dirs:
         print(f"   [下载监听] {d}")
     for d in workspace_dirs:
         print(f"   [静默待定] {d}")
-    print(f"   [注册表联动] 已快照 {len(reg_snapshot)} 个已安装软件（每 {reg_interval:.0f}s 零 Token 核对安装/卸载）")
+    print(
+        f"   [注册表联动] 已快照 {len(reg_snapshot)} 个已安装软件（每 {reg_interval:.0f}s 零 Token 核对安装/卸载）"
+    )
 
     try:
         while not (stop_event and stop_event.is_set()):
             now = time.monotonic()
 
-            # 1. 下载目录监听（命中安装包/大文件给建议；其余普通文件静默待定）
-            for d in download_dirs:
+            for directory, downloads in roots.items():
                 try:
-                    entries = list(os.scandir(d))
+                    current = _snapshot(directory, downloads, ignore_exts)
                 except OSError:
-                    continue
-                for entry in entries:
-                    if not entry.is_file(follow_symlinks=False):
+                    continue  # Unreadable directories are never interpreted as empty.
+                prior = known.setdefault(directory, current.copy())
+                for p in prior.keys() - current.keys():
+                    _removed(db, p)
+                    prior.pop(p)
+                for p, signature in current.items():
+                    key = str(p).lower()
+                    if prior.get(p) == signature:
+                        pending_downloads.pop(key, None)
                         continue
-                    key = entry.path.lower()
-                    if key in known_downloads:
+                    prev = pending_downloads.get(key)
+                    if not prev or (prev.size, prev.mtime) != signature:
+                        pending_downloads[key] = PendingFile(p, *signature, now)
                         continue
-                    p = Path(entry.path)
-                    ext = p.suffix.lower()
-                    if ext in ignore_exts:
+                    if now - prev.stable_since < debounce_seconds:
                         continue
                     try:
-                        st = entry.stat(follow_symlinks=False)
-                    except OSError:
-                        continue
-
-                    prev = pending_downloads.get(key)
-                    if prev is None:
-                        pending_downloads[key] = PendingFile(path=p, size=st.st_size, mtime=st.st_mtime, stable_since=now)
-                    elif prev.size != st.st_size or prev.mtime != st.st_mtime:
-                        prev.size = st.st_size
-                        prev.mtime = st.st_mtime
-                        prev.stable_since = now
-                    elif now - prev.stable_since >= debounce_seconds:
-                        known_downloads.add(key)
-                        pending_downloads.pop(key, None)
-                        if not p.exists():
-                            continue
-                        if ext in trigger_exts or st.st_size >= min_large_bytes:
+                        if downloads and (
+                            p.suffix.lower() in trigger_exts or signature[0] >= min_large_bytes
+                        ):
                             process_detected_file(db, cfg, p, notify=notify)
                         else:
                             record_silent_pending_item(db, p)
-
-            # 2. 桌面/文档目录监听：随手新建的项 0 Token 静默标为『待定』
-            for d in workspace_dirs:
-                try:
-                    entries = list(os.scandir(d))
-                except OSError:
-                    continue
-                for entry in entries:
-                    key = entry.path.lower()
-                    if key in known_workspace:
+                        prior[p] = signature
+                        pending_downloads.pop(key, None)
+                    except OSError:
                         continue
-                    p = Path(entry.path)
-                    if p.suffix.lower() in ignore_exts or p.name.startswith("~$"):
-                        known_workspace.add(key)
-                        continue
-                    known_workspace.add(key)
-                    record_silent_pending_item(db, p)
 
             # 3. 周期性注册表安装/卸载联动
             if now - last_reg_check >= reg_interval:

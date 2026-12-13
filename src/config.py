@@ -21,7 +21,7 @@ def get_resource_root() -> Path:
     return Path(__file__).resolve().parent.parent
 
 
-APP_VERSION = "0.1.2"
+APP_VERSION = "0.2.0"
 PROJECT_ROOT = get_app_root()
 RESOURCE_ROOT = get_resource_root()
 CONFIG_PATH = PROJECT_ROOT / "config.json"
@@ -56,6 +56,7 @@ def is_self_protected_path(path: str | Path) -> bool:
         pass
     return False
 
+
 DEFAULT_CONFIG: dict[str, Any] = {
     "watch": {
         "directories": [],
@@ -65,11 +66,29 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "debounce_seconds": 5.0,
         "min_large_file_mb": 100,
         "trigger_extensions": [
-            ".exe", ".msi", ".msix", ".zip", ".7z", ".rar", ".iso",
-            ".whl", ".gguf", ".safetensors", ".ckpt", ".tar", ".gz",
+            ".exe",
+            ".msi",
+            ".msix",
+            ".zip",
+            ".7z",
+            ".rar",
+            ".iso",
+            ".whl",
+            ".gguf",
+            ".safetensors",
+            ".ckpt",
+            ".tar",
+            ".gz",
         ],
         "ignore_extensions": [
-            ".crdownload", ".part", ".tmp", ".temp", ".download", ".opdownload", ".lnk", ".ini",
+            ".crdownload",
+            ".part",
+            ".tmp",
+            ".temp",
+            ".download",
+            ".opdownload",
+            ".lnk",
+            ".ini",
         ],
         "desktop_notify": True,
     },
@@ -85,6 +104,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     },
     "llm": {
         "enabled": False,
+        "auto_download": False,
         "api_base": "https://dashscope.aliyuncs.com/compatible-mode/v1",
         "api_key_env": "DASHSCOPE_API_KEY",
         "model": "qwen-plus",
@@ -107,7 +127,9 @@ def default_workspace_dirs() -> list[str]:
 
 def load_config() -> dict[str, Any]:
     if not CONFIG_PATH.exists():
-        CONFIG_PATH.write_text(json.dumps(DEFAULT_CONFIG, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        CONFIG_PATH.write_text(
+            json.dumps(DEFAULT_CONFIG, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
     with CONFIG_PATH.open("r", encoding="utf-8") as f:
         cfg = json.load(f)
 
