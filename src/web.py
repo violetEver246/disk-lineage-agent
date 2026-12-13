@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import socket
 import subprocess
+import sys
 import threading
 import time
 import webbrowser
@@ -14,12 +16,22 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from .advisor import deep_inspect_path
-from .config import APP_VERSION, CONFIG_PATH, PROJECT_ROOT, RESOURCE_ROOT, is_self_protected_path, load_config
+from .classify import CACHE_NAMES
+from .config import (
+    APP_VERSION,
+    CONFIG_PATH,
+    PROJECT_ROOT,
+    RESOURCE_ROOT,
+    is_self_protected_path,
+    load_config,
+)
 from .db import LineageDB
 from .dedup import scan_duplicate_large_files
 from .executor import batch_recycle, migrate_with_junction, recycle_subpath
+from .policy import normalize_label, validate_path
 from .rules import LABEL_META
 from .scanner import build_delete_impact, format_bytes, get_fixed_drives, run_full_scan
+from .tray import Tray
 from .watcher import run_download_watcher
 
 STATIC_INDEX = RESOURCE_ROOT / "src" / "static" / "index.html"
@@ -27,7 +39,12 @@ STATIC_INDEX = RESOURCE_ROOT / "src" / "static" / "index.html"
 
 class _SafeHTTPServer(ThreadingHTTPServer):
     allow_reuse_address = False
-    daemon_threads = True
+    daemon_threads = False
+
+    def get_request(self):
+        request, addr = super().get_request()
+        request.settimeout(15)
+        return request, addr
 
 
 def _is_port_listening(host: str, port: int) -> bool:
@@ -137,7 +154,12 @@ def _english_item_copy(r: dict[str, Any]) -> tuple[str, str, str, str]:
 
 
 def create_server(host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPServer:
+    if host not in {"127.0.0.1", "localhost"}:
+        raise ValueError("控制台仅支持本机访问。")
+    token = secrets.token_urlsafe(32)
+    plans = {}
     db_lock = threading.Lock()
+    cancel = threading.Event()
     db = LineageDB()
     cfg = load_config()
     scan_state_lock = threading.Lock()
@@ -172,10 +194,12 @@ def create_server(host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPSer
                 watcher_state["running"] = False
                 watcher_state["started_at"] = ""
                 watcher_state["started_epoch"] = 0.0
-                return {"ok": True, "running": False, "message": "24h 零 Token 守护哨兵已暂停"}
+                return {"ok": True, "running": False, "message": "24h 守护哨兵已暂停"}
 
             ev = threading.Event()
             live_cfg = load_config()
+            live_cfg.setdefault("llm", {})["api_key"] = runtime_llm_key["api_key"]
+            watcher_state["config"] = live_cfg
 
             def _watch_worker() -> None:
                 wdb = LineageDB()
@@ -184,8 +208,9 @@ def create_server(host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPSer
                 finally:
                     wdb.close()
                     with watcher_lock:
-                        watcher_state["running"] = False
-                        watcher_state["started_epoch"] = 0.0
+                        if watcher_state["stop_event"] is ev:
+                            watcher_state["running"] = False
+                            watcher_state["started_epoch"] = 0.0
 
             t = threading.Thread(target=_watch_worker, daemon=True)
             t.start()
@@ -199,13 +224,14 @@ def create_server(host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPSer
                 "running": True,
                 "started_at": watcher_state["started_at"],
                 "started_epoch": watcher_state["started_epoch"],
-                "message": "24h 零 Token 守护哨兵已启动",
+                "message": "24h 守护哨兵已启动",
             }
 
-    def start_background_scan(mode: str) -> bool:
+    def start_background_scan(mode: str, min_mb=30) -> bool:
         with scan_state_lock:
             if scan_state["running"]:
                 return False
+            cancel.clear()
             scan_state.update(
                 {
                     "running": True,
@@ -221,8 +247,10 @@ def create_server(host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPSer
             )
 
         def _worker() -> None:
-            worker_db = LineageDB()
+            worker_db = None
             try:
+                worker_db = LineageDB()
+
                 def _cb(stage: str, cur: int, tot: int, detail: str) -> None:
                     with scan_state_lock:
                         scan_state["stage"] = stage
@@ -230,7 +258,16 @@ def create_server(host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPSer
                         scan_state["detail"] = detail
                         scan_state["elapsed_sec"] = round(time.monotonic() - scan_state["started_at"], 1)
 
-                res = run_full_scan(worker_db, cfg, mode=mode, progress_cb=_cb)
+                if mode == "dedup":
+
+                    def progress(stage, cur, tot, detail):
+                        if cancel.is_set():
+                            raise InterruptedError("查重已取消，保留上次完成的结果。")
+                        _cb(stage, cur, tot, detail)
+
+                    res = scan_duplicate_large_files(worker_db, min_size_mb=min_mb, progress=progress)
+                else:
+                    res = run_full_scan(worker_db, cfg, mode=mode, progress_cb=_cb)
                 with scan_state_lock:
                     scan_state["running"] = False
                     scan_state["percent"] = 100
@@ -238,10 +275,10 @@ def create_server(host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPSer
                     scan_state["elapsed_sec"] = round(time.monotonic() - scan_state["started_at"], 1)
                     scan_state["last_result"] = {
                         "mode": mode,
-                        "installed_apps_count": res["installed_apps_count"],
-                        "findings_count": len(res["findings"]),
+                        "installed_apps_count": res.get("installed_apps_count", 0),
+                        "findings_count": len(res.get("findings", [])),
                         "large_files_count": res.get("large_files_count", 0),
-                        "report_path": res["report_path"],
+                        "report_path": res.get("report_path", ""),
                     }
             except Exception as exc:
                 with scan_state_lock:
@@ -249,9 +286,10 @@ def create_server(host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPSer
                     scan_state["error"] = str(exc)
                     scan_state["stage"] = "失败"
             finally:
-                worker_db.close()
+                if worker_db:
+                    worker_db.close()
 
-        threading.Thread(target=_worker, daemon=True).start()
+        threading.Thread(target=_worker, daemon=False).start()
         return True
 
     class Handler(BaseHTTPRequestHandler):
@@ -261,6 +299,7 @@ def create_server(host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPSer
         def _send_json(self, data: Any, status: int = HTTPStatus.OK) -> None:
             raw = json.dumps(data, ensure_ascii=False).encode("utf-8")
             self.send_response(status)
+            self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(raw)))
             self.end_headers()
@@ -269,38 +308,52 @@ def create_server(host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPSer
         def _send_html(self, html_bytes: bytes) -> None:
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header(
+                "Content-Security-Policy",
+                "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'",
+            )
             self.send_header("Content-Length", str(len(html_bytes)))
             self.end_headers()
             self.wfile.write(html_bytes)
 
-        def _read_json_body(self) -> dict[str, Any]:
-            length = int(self.headers.get("Content-Length", "0") or 0)
-            if length <= 0:
-                return {}
-            raw = self.rfile.read(length)
-            try:
-                return json.loads(raw.decode("utf-8"))
-            except json.JSONDecodeError:
-                return {}
+        def _local(self):
+            return self.headers.get("Host") in {
+                f"{h}:{server.server_port}" for h in ("localhost", "127.0.0.1")
+            }
 
         def do_GET(self) -> None:
+            if not self._local():
+                self._send_json({"ok": False}, 403)
+                return
             parsed = urlparse(self.path)
             if parsed.path in ("/", "/index.html"):
-                self._send_html(STATIC_INDEX.read_bytes())
+                self._send_html(STATIC_INDEX.read_bytes().replace(b"__DLA_SESSION__", token.encode()))
                 return
 
             if parsed.path == "/api/ping":
                 self._send_json({"ok": True, "version": APP_VERSION})
                 return
 
+            if parsed.path == "/api/software":
+                with db_lock:
+                    apps = db.software_map()
+                self._send_json({"apps": apps})
+                return
+
             if parsed.path == "/api/overview":
                 with db_lock:
                     stats = db.get_summary_stats()
+                    changes = db.get_meta("space_changes", {})
+                    history = db.get_meta("space_history", [])
                     label_counts = db.list_label_counts()
                     reconciliation = db.get_meta("reconciliation", {})
                     blackholes = db.get_meta("blackholes", [])
                     baseline_status = db.get_meta("baseline_status", {"completed": False})
-                    duplicates = db.get_meta("duplicate_groups", {"group_count": 0, "total_wasted_human": "0 B", "groups": []})
+                    duplicates = db.get_meta(
+                        "duplicate_groups", {"group_count": 0, "total_wasted_human": "0 B", "groups": []}
+                    )
                     large_files = db.list_large_files(limit=500)
                 for lf in large_files:
                     lf["size_human"] = format_bytes(int(lf.get("size_bytes") or 0))
@@ -315,6 +368,8 @@ def create_server(host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPSer
                     {
                         "drives": drives,
                         "stats": stats,
+                        "changes": changes,
+                        "history": history,
                         "label_meta": LABEL_META,
                         "label_counts": label_counts,
                         "reconciliation": reconciliation,
@@ -330,10 +385,15 @@ def create_server(host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPSer
                 live_cfg = load_config()
                 llm = live_cfg.get("llm", {})
                 key_env = llm.get("api_key_env", "DASHSCOPE_API_KEY")
-                has_key = bool(runtime_llm_key["api_key"] or os.environ.get(key_env, "").strip() or llm.get("api_key", "").strip())
+                has_key = bool(
+                    runtime_llm_key["api_key"]
+                    or os.environ.get(key_env, "").strip()
+                    or llm.get("api_key", "").strip()
+                )
                 self._send_json(
                     {
                         "enabled": bool(llm.get("enabled", False)),
+                        "auto_download": llm.get("auto_download") is True,
                         "api_base": llm.get("api_base", "https://dashscope.aliyuncs.com/compatible-mode/v1"),
                         "model": llm.get("model", "qwen-plus"),
                         "api_key_env": key_env,
@@ -370,6 +430,9 @@ def create_server(host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPSer
                 self._send_json(
                     {
                         "running": running,
+                        "auto_download": bool(
+                            watcher_state.get("config", {}).get("llm", {}).get("auto_download")
+                        ),
                         "started_at": started_at,
                         "elapsed_seconds": elapsed,
                         "latest_event_id": latest_payload["id"] if latest_payload else 0,
@@ -396,22 +459,44 @@ def create_server(host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPSer
                     rows = db.list_paths_filtered(label=label, drive=drive, search=search, limit=1000)
                 for r in rows:
                     r["size_human"] = format_bytes(int(r.get("size_bytes") or 0))
+                    old_label = r["label"]
+                    r["label"] = normalize_label(Path(r["path"]), old_label, r["user_confirmed"])
+                    if old_label != r["label"]:
+                        r["recommendation"] = "旧版记录，已按保守规则保护。请重新扫描。"
+                        r["delete_impact"] = ""
                     meta = LABEL_META.get(r["label"], {})
                     r["label_zh"] = meta.get("zh", r["label"])
                     r["label_color"] = meta.get("color", "#64748b")
                     is_self = is_self_protected_path(r.get("path", ""))
-                    r["cleanup_allowed"] = bool(meta.get("cleanup_allowed", False)) and not bool(r.get("is_reparse_point")) and not is_self
+                    r["cleanup_allowed"] = (
+                        bool(meta.get("cleanup_allowed", False))
+                        and not bool(r.get("is_reparse_point"))
+                        and not is_self
+                        and r["action_status"] == "none"
+                        and r["role"] != "migrated_target"
+                    )
                     if is_self:
-                        r["delete_impact"] = "受保护项：这是正在运行的 DiskLineageAgent 工具自身或线索数据库，已自动锁定禁止误删。"
+                        r["delete_impact"] = (
+                            "受保护项：这是正在运行的 DiskLineageAgent 工具自身或线索数据库，已自动锁定禁止误删。"
+                        )
                         r["recommendation"] = "请保留当前程序自身，无需清理。"
                     elif not r.get("delete_impact"):
-                        r["delete_impact"] = build_delete_impact(r["label"], r["path"], r.get("what_is_it") or "")
+                        r["delete_impact"] = build_delete_impact(
+                            r["label"], r["path"], r.get("what_is_it") or ""
+                        )
                     try:
                         raw_subs = json.loads(r.get("sub_actions_json") or "[]")
                     except json.JSONDecodeError:
                         raw_subs = []
                     # 仅保留磁盘上仍存在的子项（清理后刷新立即消失）
-                    live_subs = [s for s in raw_subs if _safe_exists(s.get("path", ""))]
+                    live_subs = [
+                        s
+                        for s in raw_subs
+                        if r["label"] == "active_app"
+                        and s.get("kind") == "sub_cache"
+                        and s.get("name", "").lower() in CACHE_NAMES
+                        and _safe_exists(s.get("path", ""))
+                    ]
                     if lang == "en":
                         w_en, p_en, imp_en, rec_en = _english_item_copy(r)
                         r["what_is_it"] = w_en
@@ -423,7 +508,11 @@ def create_server(host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPSer
                             f"{'Protected system/active evidence' if not r['cleanup_allowed'] else 'Verified cleanable candidate'}"
                         )
                         for s in live_subs:
-                            s["kind_zh"] = "Redundant Version" if s.get("kind") == "redundant_version" else "Rebuildable Sub-Cache"
+                            s["kind_zh"] = (
+                                "Redundant Version"
+                                if s.get("kind") == "redundant_version"
+                                else "Rebuildable Sub-Cache"
+                            )
                             s["impact"] = (
                                 "Unreferenced older/redundant version; safe to recycle unless a legacy project hardcodes this exact path."
                                 if s.get("kind") == "redundant_version"
@@ -469,7 +558,11 @@ def create_server(host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPSer
                         if not entry.is_dir(follow_symlinks=False):
                             continue
                         low = entry.name.lower()
-                        if low.startswith("$") or low in {"system volume information", "recovery", "config.msi"}:
+                        if low.startswith("$") or low in {
+                            "system volume information",
+                            "recovery",
+                            "config.msi",
+                        }:
                             continue
                         ep = Path(entry.path)
                         is_proj = False
@@ -507,7 +600,83 @@ def create_server(host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPSer
 
         def do_POST(self) -> None:
             parsed = urlparse(self.path)
-            body = self._read_json_body()
+            if not self._local() or self.headers.get("X-DLA-Session") != token:
+                self._send_json({"ok": False, "message": "会话已过期，请刷新页面。"}, 403)
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 <= length <= 131072:
+                    raise ValueError("请求长度不正确")
+                body = json.loads(self.rfile.read(length)) if length else {}
+                if not isinstance(body, dict):
+                    raise ValueError("请求格式错误")
+                if parsed.path in {"/api/cleanup", "/api/migrate", "/api/recycle_subpath"}:
+                    with db_lock:
+                        self._plan(parsed.path, body)
+                    return
+                self._post(parsed, body)
+            except (ValueError, TypeError, KeyError, OSError, AttributeError) as exc:
+                self._send_json({"ok": False, "message": str(exc)}, 400)
+
+        def _plan(self, route, body):
+            dry = body.pop("dry_run", True)
+            key = body.pop("plan", "")
+            if type(dry) is not bool:
+                raise ValueError("请明确指定是否预览")
+            if scan_state["running"]:
+                raise ValueError("请等扫描或查重完成后再操作。")
+            approved = None
+            if route == "/api/cleanup":
+                ids = sorted(set(map(int, body["path_ids"])))
+                rows = db.get_paths_by_ids(ids)
+                if not ids or len(rows) != len(ids):
+                    raise ValueError("记录已变更，请刷新。")
+                targets = [Path(r["path"]) for r in rows]
+                operation = lambda: batch_recycle(db, ids, dry_run=dry, approved=approved)
+            elif route == "/api/migrate":
+                pid = int(body["path_id"])
+                rows = [db.get_path_by_id(pid)]
+                if not rows[0]:
+                    raise ValueError("记录不存在。")
+                targets = [Path(rows[0]["path"])]
+                operation = lambda: migrate_with_junction(db, pid, body["target_base_dir"], dry_run=dry)
+            else:
+                rows = []
+                targets = [Path(body["path"])]
+                operation = lambda: recycle_subpath(
+                    db, body["path"], dry_run=dry, duplicate=body.get("duplicate") is True
+                )
+            state = []
+            for p in targets:
+                try:
+                    validate_path(p)
+                    st = p.stat()
+                except (ValueError, OSError):
+                    if route != "/api/cleanup":
+                        raise
+                    state.append((str(p), "blocked"))
+                    continue
+                state.append((str(p), st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns))
+            state.extend((r["id"], r["label"], r["action_status"]) for r in rows)
+            now = time.monotonic()
+            for expired in [k for k, v in plans.items() if v[0] <= now]:
+                plans.pop(expired)
+            if not dry:
+                plan = plans.pop(key, None)
+                if not plan or plan[1:4] != (route, body, state):
+                    raise ValueError("预览已过期或文件发生变化，请重新预览。")
+                approved = plan[4]
+            result = operation()
+            if dry and (result.get("ok") or result.get("eligible_or_done")):
+                if len(plans) >= 100:
+                    plans.pop(next(iter(plans)))
+                key = secrets.token_urlsafe(24)
+                approved = {r["id"] for r in result.get("results", []) if r["status"] == "preview_ok"}
+                plans[key] = (time.monotonic() + 300, route, body, state, approved)
+                result["plan"] = key
+            self._send_json(result)
+
+        def _post(self, parsed, body):
 
             if parsed.path == "/api/label":
                 path_id = int(body.get("path_id", 0))
@@ -530,6 +699,11 @@ def create_server(host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPSer
                 self._send_json({"ok": ok})
                 return
 
+            if parsed.path == "/api/recycle_bin":
+                subprocess.Popen(["explorer.exe", "shell:RecycleBinFolder"])
+                self._send_json({"ok": True})
+                return
+
             if parsed.path == "/api/reveal":
                 req_path = str(body.get("path", "")).strip()
                 path_id = int(body.get("path_id", 0) or 0)
@@ -548,20 +722,16 @@ def create_server(host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPSer
                         self._send_json({"ok": True, "message": f"已在资源管理器中定位: {target}"})
                     elif target.parent.exists():
                         subprocess.Popen(["explorer.exe", str(target.parent)])
-                        self._send_json({"ok": True, "message": f"原文件已移动或清理，已为你打开上级目录: {target.parent}"})
+                        self._send_json(
+                            {
+                                "ok": True,
+                                "message": f"原文件已移动或清理，已为你打开上级目录: {target.parent}",
+                            }
+                        )
                     else:
                         self._send_json({"ok": False, "message": f"路径不存在: {target}"})
                 except OSError as exc:
                     self._send_json({"ok": False, "message": f"打开资源管理器失败: {exc}"})
-                return
-
-            if parsed.path == "/api/cleanup":
-                raw_ids = body.get("path_ids") or []
-                path_ids = [int(x) for x in raw_ids]
-                dry_run = bool(body.get("dry_run", True))
-                with db_lock:
-                    res = batch_recycle(db, path_ids, dry_run=dry_run)
-                self._send_json(res)
                 return
 
             if parsed.path == "/api/mkdir":
@@ -571,11 +741,14 @@ def create_server(host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPSer
                     self._send_json({"ok": False, "message": "文件夹名称不合法"})
                     return
                 new_dir = Path(parent_dir) / folder_name
+                validate_path(new_dir, destination=True)
                 try:
                     proj_resolved = PROJECT_ROOT.resolve()
                     nd_res = new_dir.resolve()
                     if nd_res == proj_resolved or proj_resolved in nd_res.parents:
-                        self._send_json({"ok": False, "message": f"不能在项目自身目录 ({PROJECT_ROOT}) 内创建迁移文件夹"})
+                        self._send_json(
+                            {"ok": False, "message": f"不能在项目自身目录 ({PROJECT_ROOT}) 内创建迁移文件夹"}
+                        )
                         return
                     new_dir.mkdir(parents=True, exist_ok=True)
                     self._send_json({"ok": True, "path": str(new_dir)})
@@ -583,40 +756,44 @@ def create_server(host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPSer
                     self._send_json({"ok": False, "message": f"创建失败: {exc}"})
                 return
 
-            if parsed.path == "/api/migrate":
-                path_id = int(body.get("path_id", 0))
-                target_base = str(body.get("target_base_dir", "")).strip()
-                dry_run = bool(body.get("dry_run", True))
-                with db_lock:
-                    res = migrate_with_junction(db, path_id, target_base, dry_run=dry_run)
-                self._send_json(res)
-                return
-
-            if parsed.path == "/api/recycle_subpath":
-                subpath = str(body.get("path", "")).strip()
-                dry_run = bool(body.get("dry_run", True))
-                with db_lock:
-                    res = recycle_subpath(db, subpath, dry_run=dry_run)
-                self._send_json(res)
-                return
-
             if parsed.path == "/api/inspect":
                 path_id = int(body.get("path_id", 0))
                 live_cfg = load_config()
                 if runtime_llm_key["api_key"]:
                     live_cfg.setdefault("llm", {})["api_key"] = runtime_llm_key["api_key"]
-                with db_lock:
-                    res = deep_inspect_path(db, live_cfg, path_id)
+                inspect_db = LineageDB()
+                try:
+                    res = deep_inspect_path(inspect_db, live_cfg, path_id)
+                finally:
+                    inspect_db.close()
                 self._send_json(res)
                 return
 
             if parsed.path == "/api/settings/llm":
                 live_cfg = load_config()
                 llm = live_cfg.setdefault("llm", {})
-                llm["enabled"] = bool(body.get("enabled", False))
+                llm["enabled"] = body.get("enabled") is True
+                llm["auto_download"] = body.get("auto_download") is True
+                old_base = llm.get("api_base", "")
                 llm["api_base"] = str(body.get("api_base", llm.get("api_base", ""))).strip()
                 llm["model"] = str(body.get("model", llm.get("model", ""))).strip()
-                llm["api_key_env"] = str(body.get("api_key_env", llm.get("api_key_env", "DASHSCOPE_API_KEY"))).strip() or "DASHSCOPE_API_KEY"
+                endpoint = urlparse(llm["api_base"])
+                if (
+                    not endpoint.hostname
+                    or endpoint.username
+                    or endpoint.password
+                    or (
+                        endpoint.scheme != "https"
+                        and not (
+                            endpoint.scheme == "http"
+                            and endpoint.hostname in {"localhost", "127.0.0.1", "::1"}
+                        )
+                    )
+                ):
+                    raise ValueError("云端接口请使用 HTTPS，本地服务请使用回环地址。")
+                if old_base != llm["api_base"]:
+                    runtime_llm_key["api_key"] = ""
+                    llm["api_key_env"] = ""
                 # 密钥仅暂存在当前进程内存中，不写入 config.json，防止误上传 GitHub
                 new_key = str(body.get("api_key", "")).strip()
                 if new_key:
@@ -624,15 +801,39 @@ def create_server(host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPSer
                 elif body.get("clear_key"):
                     runtime_llm_key["api_key"] = ""
                 llm.pop("api_key", None)
-                CONFIG_PATH.write_text(json.dumps(live_cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-                self._send_json({"ok": True, "message": "AI 配置已保存（API Key 仅保存在本次运行内存中，绝不写入本地配置文件）"})
+                if not llm["enabled"]:
+                    llm["auto_download"] = False
+                    runtime_llm_key["api_key"] = ""
+                temp = CONFIG_PATH.with_suffix(".json.tmp")
+                with db_lock:
+                    temp.write_text(
+                        json.dumps(live_cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf8"
+                    )
+                    temp.replace(CONFIG_PATH)
+                cfg["llm"] = llm
+                with watcher_lock:
+                    live = watcher_state.get("config")
+                    if live:
+                        live["llm"] = dict(llm, api_key=runtime_llm_key["api_key"])
+                self._send_json(
+                    {
+                        "ok": True,
+                        "message": "AI 配置已保存（API Key 仅保存在本次运行内存中，绝不写入本地配置文件）",
+                    }
+                )
                 return
 
             if parsed.path == "/api/dedup":
                 min_mb = int(body.get("min_size_mb", 30) or 30)
                 with db_lock:
-                    res = scan_duplicate_large_files(db, min_size_mb=min_mb)
-                self._send_json({"ok": True, **res})
+                    started = start_background_scan("dedup", min_mb)
+                self._send_json({"ok": True, "started": started})
+                return
+
+            if parsed.path == "/api/cancel":
+                if scan_state["mode"] == "dedup":
+                    cancel.set()
+                self._send_json({"ok": True})
                 return
 
             if parsed.path == "/api/shutdown":
@@ -653,18 +854,33 @@ def create_server(host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPSer
                 mode = str(body.get("mode", "quick"))
                 if mode not in ("quick", "full"):
                     mode = "quick"
-                started = start_background_scan(mode)
+                with db_lock:
+                    started = start_background_scan(mode)
                 self._send_json({"ok": True, "started": started, "mode": mode})
                 return
 
             self._send_json({"error": "Not Found"}, status=HTTPStatus.NOT_FOUND)
 
-    server = _SafeHTTPServer((host, port), Handler)
+    try:
+        server = _SafeHTTPServer((host, port), Handler)
+    except OSError:
+        db.close()
+        raise
+
+    def stop_workers():
+        cancel.set()
+        with watcher_lock:
+            if watcher_state.get("stop_event"):
+                watcher_state["stop_event"].set()
+
+    server.stop_workers = stop_workers
     server._lineage_db = db  # type: ignore[attr-defined]
     return server
 
 
 def run_web_console(host: str = "127.0.0.1", port: int = 8765, open_browser: bool = True) -> None:
+    if host not in {"127.0.0.1", "localhost"}:
+        raise ValueError("请在配置中将监听地址设为 127.0.0.1。")
     server = None
     actual_port = port
     for candidate in range(port, port + 20):
@@ -682,10 +898,13 @@ def run_web_console(host: str = "127.0.0.1", port: int = 8765, open_browser: boo
     url = f"http://{host}:{actual_port}"
     print("=" * 64)
     print(f"🌐 Disk Lineage Agent v{APP_VERSION} 本地控制台已启动: {url}")
-    print("   ⚠️  重要提示：使用网页期间请【不要关闭】这个黑色窗口（点最小化即可）！")
+    print("   关闭网页后服务仍运行，请使用网页或托盘菜单退出。")
     print("   关闭此窗口或按 Ctrl+C 会立即停止本地服务，网页按钮将断开连接。")
     print("=" * 64, flush=True)
+    tray = None
     if open_browser:
+        tray = Tray(url, server.shutdown)
+        tray.start(hide=getattr(sys, "frozen", False) and len(sys.argv) == 1)
         try:
             os.startfile(url)
         except Exception:
@@ -695,5 +914,8 @@ def run_web_console(host: str = "127.0.0.1", port: int = 8765, open_browser: boo
     except KeyboardInterrupt:
         print("\nWeb 控制台已停止。")
     finally:
+        server.stop_workers()
+        if tray:
+            tray.close()
         server.server_close()
         server._lineage_db.close()  # type: ignore[attr-defined]

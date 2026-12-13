@@ -31,3 +31,9 @@ github_upload/
 .idea/
 .DS_Store
 Thumbs.db
+
+/config.json
+*.db-shm
+
+*.zip.sha256
+.ruff_cache/

@@ -1,0 +1,39 @@
+name: "误判或故障 · Report a problem"
+description: "报告错误分类、扫描、回收或迁移问题。Report incorrect labels or failures."
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: "这里是公开页面。请勿上传完整数据库、配置、密钥或私人路径。遇到数据丢失请停止重试并保留备份。Public post. Redact all personal data. If data may be at risk, stop retrying."
+  - type: input
+    id: environment
+    attributes:
+      label: "软件版本与系统 · App and Windows version"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: "问题类型 · Area"
+      options:
+        - "误判或误删风险 · Classification or safety"
+        - "启动或托盘 · Startup or tray"
+        - "扫描或空间统计 · Scanning or accounting"
+        - "查重或回收 · Duplicates or recycling"
+        - "迁移或恢复 · Migration or recovery"
+        - "守护或 AI · Guardian or AI"
+        - "其他 · Other"
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: "实际结果与预期（误判请写明两种标签） · Observed vs expected"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: "操作步骤（预览或已确认执行） · Steps, preview or confirmed"
+    validations:
+      required: true

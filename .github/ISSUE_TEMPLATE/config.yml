@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: "下载及升级 · Download and upgrade"
+    url: https://github.com/violetEver246/disk-lineage-agent/releases/latest
+    about: "获取免安装包、校验值与升级说明。Windows ZIP, checksums and upgrade notes."

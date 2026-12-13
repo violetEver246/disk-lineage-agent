@@ -1,0 +1,19 @@
+name: "功能建议 · Request a feature"
+description: "描述希望简化的任务。Describe the workflow you want to improve."
+title: "[Feature] "
+body:
+  - type: markdown
+    attributes:
+      value: "这里是公开页面。请勿上传完整数据库、配置、密钥或私人路径。遇到数据丢失请停止重试并保留备份。Public post. Redact all personal data. If data may be at risk, stop retrying."
+  - type: textarea
+    id: problem
+    attributes:
+      label: "当前困难和已有解决办法 · Problem and current workaround"
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: "希望如何操作？ · What should happen?"
+    validations:
+      required: true

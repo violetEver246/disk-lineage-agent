@@ -322,13 +322,13 @@
       <div class="brand-icon">D</div>
       <div>
         <h1>全盘线索链管理控制台</h1>
-        <div class="sub">0 Token 证据链 · 7 类智能标注（含「待定」保护池） · 场景化删除影响 · 可视化无痛迁移</div>
+        <div class="sub">本地证据链 · 7 类智能标注（含「待定」保护池） · 场景化删除影响 · 迁移校验</div>
       </div>
     </div>
     <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-      <button class="btn primary" id="btnFullScan" onclick="triggerScan('full')" title="首次无截断全盘精确建档，可能耗时 2~5 分钟；完成后后续由 24h 哨兵实时增量同步">首次全盘精确建档</button>
+      <button class="btn primary" id="btnFullScan" onclick="triggerScan('full')" title="取消采样上限，统计可访问目录。耗时因文件数而异。">完整扫描</button>
       <button class="btn" id="btnQuickScan" onclick="triggerScan('quick')">快速扫描</button>
-      <button class="btn" id="btnWatcher" onclick="toggleWatcher()" title="开启后 0 Token 后台常驻：监听下载给建议、桌面新建自动标待定、卸载自动查残留">🛡️ 开启 24h 守护</button>
+      <button class="btn" id="btnWatcher" onclick="toggleWatcher()" title="默认本地运行：监听下载给建议、桌面新建自动标待定、卸载自动查残留">🛡️ 开启 24h 守护</button>
       <button class="btn" onclick="openAiSettings()" id="btnAiSettings">⚙️ AI 设置</button>
       <button class="btn" onclick="refreshAll()" id="btnRefresh">刷新</button>
       <button class="btn" id="btnLang" onclick="toggleLang()">🌐 EN</button>
@@ -342,7 +342,7 @@
       <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
         <div style="flex:1; min-width:260px;">
           <div style="font-size:14px; font-weight:700; color:var(--danger); margin-bottom:4px;" id="offlineBannerTitle">⚠️ 本地后台服务已断开（无法连接本地端口）</div>
-          <div style="font-size:12.5px; color:var(--text-2);" id="offlineBannerDesc">请检查是否不小心关闭了黑色的 <b>DiskLineageAgent.exe</b> 控制台窗口（使用期间请最小化，不要点 × 关闭）。请重新双击运行 <b>DiskLineageAgent.exe</b>，然后点击右侧「重新连接」。</div>
+          <div style="font-size:12.5px; color:var(--text-2);" id="offlineBannerDesc">请先检查系统托盘。若已退出，请重新双击运行 <b>DiskLineageAgent.exe</b>，然后点击右侧「重新连接」。</div>
         </div>
         <div style="display:flex; gap:8px; flex-shrink:0;">
           <button class="btn primary sm" onclick="reconnectBackend()" id="btnReconnect">🔄 重新连接</button>
@@ -352,13 +352,13 @@
 
     <div id="guideCard" class="card" style="margin-bottom:16px; background:var(--accent-soft); border-color:var(--accent-border);">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-        <b style="color:var(--accent); font-size:14px;">👋 新手 3 步上手指南（全部操作仅移入回收站，安全可还原）</b>
+        <b style="color:var(--accent); font-size:14px;">👋 新手 3 步上手指南（操作前先核对内容并备份）</b>
         <button class="btn xs" onclick="dismissGuide()">我知道了，隐藏</button>
       </div>
       <div id="guideSteps" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:10px; font-size:12.5px; color:var(--text-2);">
-        <div><b>第 1 步 · 扫描建档</b>：点右上角「首次全盘精确建档」或「快速扫描」，看清各盘每一块空间去向。</div>
-        <div><b>第 2 步 · 放心瘦身</b>：先点下方「可重建缓存」标签或留意黄色「精准清理子项」，看清「删除影响」后一键移入回收站或迁移。</div>
-        <div><b>第 3 步 · 长期接管</b>：点右上角「🛡️ 开启 24h 守护」，0 Token 自动监听下载与新建文件，以后不用再操心。</div>
+        <div><b>第 1 步 · 扫描建档</b>：点右上角「完整扫描」或「快速扫描」，看清各盘每一块空间去向。</div>
+        <div><b>第 2 步 · 核对内容</b>：先点下方「可重建缓存」标签或留意黄色「精准清理子项」，看清「删除影响」后一键移入回收站或迁移。</div>
+        <div><b>第 3 步 · 长期接管</b>：点右上角「🛡️ 开启 24h 守护」，默认本地监听下载与新建文件，以后不用再操心。</div>
       </div>
     </div>
 
@@ -368,7 +368,8 @@
         <span class="muted" id="scanBannerTime">0s</span>
       </div>
       <div class="bar"><div id="scanBannerBar" style="width:5%; background:#2563eb;"></div></div>
-      <div class="muted" id="scanBannerDetail"></div>
+      <div class="muted" id="scanBannerDetail" style="overflow-wrap:anywhere"></div>
+      <button hidden class="btn xs" id="cancelDedup" onclick="api('/api/cancel',{method:'POST'})">取消查重</button>
     </div>
 
     <div id="liveCaptureBanner" class="live-banner">
@@ -382,6 +383,19 @@
     </div>
 
     <div class="drives" id="drivesBox"></div>
+    <details class="card" style="margin-bottom:16px" id="growth">
+      <summary id="growthTitle" style="cursor:pointer;font-weight:650"></summary>
+      <div id="growthBody"></div>
+    </details>
+    <details id="softwareMap" class="card" style="margin-bottom:16px" ontoggle="if(this.open) loadSoftware()">
+      <summary id="mapTitle" style="cursor:pointer;font-weight:650">软件占用地图</summary>
+      <div class="toolbar-left" style="margin:12px 0">
+        <input type="search" id="mapSearch" placeholder="搜索软件、厂商或路径" oninput="renderSoftware()">
+        <button class="btn sm" id="exportApps" onclick="exportSoftware()">导出本地清单</button>
+        <span id="mapHint" class="muted"></span>
+      </div>
+      <div id="mapRows" style="max-height:400px;overflow:auto"></div>
+    </details>
     <div class="pills" id="labelPills"></div>
 
     <div class="toolbar">
@@ -390,7 +404,7 @@
           <input type="checkbox" id="chkAll" onclick="toggleSelectAll(this)" style="accent-color:#2563eb;" />
           全选可清理项
         </label>
-        <input type="text" id="searchInput" placeholder="搜索路径、软件名、用途、删除影响..." oninput="loadPaths()" style="width:280px;" />
+        <input type="text" id="searchInput" placeholder="搜索路径、软件名、用途、删除影响..." oninput="scheduleSearch()" style="width:280px;" />
         <select id="driveFilter" onchange="loadPaths()">
           <option value="all">全部盘符</option>
           <option value="C:">仅 C 盘</option>
@@ -417,6 +431,7 @@
       <button class="btn sm" id="tabLargeFiles" onclick="switchLogTab('large_files')">超大单文件 (>200MB)</button>
       <button class="btn sm" id="tabBlackholes" onclick="switchLogTab('blackholes')">隐形空间黑洞</button>
       <button class="btn sm" id="tabEvents" onclick="switchLogTab('events')">线索事件流</button>
+      <button class="btn sm" onclick="api('/api/recycle_bin',{method:'POST'})">打开系统回收站</button>
       <button class="btn sm" id="tabActions" onclick="switchLogTab('actions')">清理/迁移审计日志</button>
     </div>
     <div class="log-box" id="logBox"></div>
@@ -438,8 +453,9 @@
         </div>
         <label style="display:inline-flex; align-items:center; gap:8px; cursor:pointer;">
           <input type="checkbox" id="aiEnabled" style="accent-color:#2563eb;" />
-          <b>启用 AI 深度思考（仅在点击「深度思考」时按需消耗少量 Token）</b>
+          <b>启用 AI 深度思考（主动分析将发送目录信息至所选服务）</b>
         </label>
+        <label><input type="checkbox" id="aiAuto"> 另行允许后台分析未知下载（需启用 AI，可能付费，将发送文件名、大小和来源域名）</label>
         <div>
           <label class="muted">接口地址 (api_base)：</label><br/>
           <input type="text" id="aiBase" style="width:100%; margin-top:4px;" />
@@ -519,7 +535,7 @@
 
         <div style="margin-top:12px;">
           <label class="muted">已选目标根目录（最终会在此目录下自动创建同名子文件夹，禁止放在本工具项目目录内）：</label><br />
-          <input type="text" id="migrateTargetInput" placeholder="在上方点击文件夹选择，或直接点推荐按钮" style="width:100%; margin-top:5px;" />
+          <input type="text" id="migrateTargetInput" oninput="document.getElementById('btnConfirmMigrate').disabled=true" placeholder="在上方点击文件夹选择，或直接点推荐按钮" style="width:100%; margin-top:5px;" />
         </div>
         <div id="migratePreviewBox" style="margin-top:10px; font-size:13px;"></div>
       </div>
@@ -558,14 +574,14 @@
     const I18N = {
       zh: {
         title: "全盘线索链管理控制台",
-        sub: "0 Token 证据链 · 7 类智能标注（含「待定」保护池） · 场景化删除影响 · 可视化无痛迁移",
-        fullScan: "首次全盘精确建档",
+        sub: "本地证据链 · 7 类智能标注（含「待定」保护池） · 场景化删除影响 · 迁移校验",
+        fullScan: "完整扫描",
         quickScan: "快速扫描",
         watcherOff: "🛡️ 开启 24h 守护",
         aiSettings: "⚙️ AI 设置",
         refresh: "刷新",
         exit: "⏹ 退出",
-        guideTitle: "👋 新手 3 步上手指南（全部操作仅移入回收站，安全可还原）",
+        guideTitle: "👋 新手 3 步上手指南（操作前先核对内容并备份）",
         guideHide: "我知道了，隐藏",
         selectAll: "全选可清理项",
         searchPh: "搜索路径、软件名、用途、删除影响...",
@@ -579,14 +595,14 @@
       },
       en: {
         title: "Disk Lineage Agent Console",
-        sub: "0-Token Evidence Graph · 7-Class Tagging (with Pending Pool) · Delete Impact · Visual Migration",
-        fullScan: "Full Exact Baseline Scan",
+        sub: "Local evidence · 7-Class Tagging (with Pending Pool) · Delete Impact · Visual Migration",
+        fullScan: "Full scan",
         quickScan: "Quick Scan",
         watcherOff: "🛡️ Start 24h Guardian",
         aiSettings: "⚙️ AI Settings",
         refresh: "Refresh",
         exit: "⏹ Exit",
-        guideTitle: "👋 3-Step Quick Guide (All deletions safely go to Windows Recycle Bin)",
+        guideTitle: "👋 3-Step Quick Guide (review and back up before making changes)",
         guideHide: "Got it, hide",
         selectAll: "Select all cleanable",
         searchPh: "Search path, app, purpose, delete impact...",
@@ -645,12 +661,12 @@
       const gSteps = document.getElementById("guideSteps");
       if (gSteps) {
         gSteps.innerHTML = currentLang === "en"
-          ? `<div><b>Step 1 · Scan & Index</b>: Click "Full Exact Baseline Scan" or "Quick Scan" to map every drive.</div>
+          ? `<div><b>Step 1 · Scan & Index</b>: Click "Full scan" or "Quick Scan" to map every drive.</div>
              <div><b>Step 2 · Safe Cleanup</b>: Check "Rebuildable Cache" or yellow sub-items, verify Delete Impact, then Recycle or Migrate.</div>
              <div><b>Step 3 · 24h Guardian</b>: Click "🛡️ Start 24h Guardian" for 0-token download & Pending pool protection.</div>`
-          : `<div><b>第 1 步 · 扫描建档</b>：点右上角「首次全盘精确建档」或「快速扫描」，看清各盘每一块空间去向。</div>
-             <div><b>第 2 步 · 放心瘦身</b>：先点下方「可重建缓存」标签或留意黄色「精准清理子项」，看清「删除影响」后一键移入回收站或迁移。</div>
-             <div><b>第 3 步 · 长期接管</b>：点右上角「🛡️ 开启 24h 守护」，0 Token 自动监听下载与新建文件，以后不用再操心。</div>`;
+          : `<div><b>第 1 步 · 扫描建档</b>：点右上角「完整扫描」或「快速扫描」，看清各盘每一块空间去向。</div>
+             <div><b>第 2 步 · 核对内容</b>：先点下方「可重建缓存」标签或留意黄色「精准清理子项」，看清「删除影响」后一键移入回收站或迁移。</div>
+             <div><b>第 3 步 · 长期接管</b>：点右上角「🛡️ 开启 24h 守护」，默认本地监听下载与新建文件，以后不用再操心。</div>`;
       }
       const chkLabel = document.getElementById("chkAll")?.parentElement;
       if (chkLabel && chkLabel.lastChild) chkLabel.lastChild.textContent = " " + t.selectAll;
@@ -691,8 +707,8 @@
       }
       if (descEl) {
         descEl.innerHTML = isEn
-          ? "Check if you accidentally closed the black <b>DiskLineageAgent.exe</b> console window (keep it minimized while using the UI). Re-launch <b>DiskLineageAgent.exe</b> and click Reconnect."
-          : "请检查是否不小心关闭了黑色的 <b>DiskLineageAgent.exe</b> 控制台窗口（使用期间请最小化，不要点 × 关闭）。请重新双击运行 <b>DiskLineageAgent.exe</b>，然后点击右侧「重新连接」。";
+          ? "Check the system tray. Re-launch <b>DiskLineageAgent.exe</b> and click Reconnect."
+          : "请先检查系统托盘。若已退出，请重新双击运行 <b>DiskLineageAgent.exe</b>，然后点击右侧「重新连接」。";
       }
       if (btnEl) btnEl.textContent = isEn ? "🔄 Reconnect" : "🔄 重新连接";
       if (backendOffline) el.classList.add("show");
@@ -703,15 +719,14 @@
       try {
         const res = await fetch("/api/ping", { cache: "no-store" });
         if (res.ok) {
-          setBackendOffline(false);
-          await refreshAll();
+          location.reload();
           return;
         }
       } catch (e) {}
       setBackendOffline(true);
       alert(currentLang === "en"
-        ? "Still cannot reach local backend. Please double-click DiskLineageAgent.exe first (and keep its console window open)."
-        : "仍无法连接到本地后台，请先重新双击运行 DiskLineageAgent.exe（保持黑框窗口最小化不要关闭），再点「重新连接」。");
+        ? "Still cannot reach local backend. Please double-click DiskLineageAgent.exe first."
+        : "仍无法连接到本地后台，请先重新双击运行 DiskLineageAgent.exe，再点「重新连接」。");
     }
 
     async function pingBackend() {
@@ -719,8 +734,7 @@
         const res = await fetch("/api/ping", { cache: "no-store" });
         if (res.ok) {
           if (backendOffline) {
-            setBackendOffline(false);
-            await refreshAll();
+            location.reload();
           }
         } else {
           setBackendOffline(true);
@@ -730,26 +744,127 @@
       }
     }
 
+    let cleanupPlan = "", migrationPlan = "";
     async function api(url, opts = {}) {
+      if (PRIVACY_MASK && opts.method === "POST" && ["/api/migrate","/api/cleanup","/api/recycle_subpath","/api/mkdir"].includes(url)) {
+        throw Object.assign(new Error("隐私展示模式禁止文件操作，请在普通视图中核对真实路径。"),{server:true});
+      }
+      if (opts.method === "POST") opts.headers = {...opts.headers, "X-DLA-Session":"__DLA_SESSION__"};
       try {
         const res = await fetch(url, opts);
         if (backendOffline) setBackendOffline(false);
-        return await res.json();
+        const data = await res.json();
+        if (!res.ok) {
+          const error = new Error(data.message || "请求失败");
+          error.server = true;
+          throw error;
+        }
+        return data;
       } catch (err) {
+        if (err.server) throw err;
         setBackendOffline(true);
         const msg = currentLang === "en"
           ? "Local backend (DiskLineageAgent.exe) is not running. Please re-launch it and keep its console window open."
-          : "本地后台服务已断开（可能关闭了 DiskLineageAgent.exe 黑色窗口）。请重新双击运行它后再操作。";
+          : "本地后台服务已断开。请重新双击运行它后再操作。";
         throw new Error(msg);
       }
     }
 
+    window.addEventListener("unhandledrejection", e => {
+      if (e.reason?.server) alert(e.reason.message);
+    });
     function escapeHtml(s) {
       return maskPath(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
     }
 
+    function formatSpace(bytes) {
+      let n = Math.abs(bytes), i = 0;
+      while (n >= 1024 && i < 4) { n /= 1024; i++; }
+      return (bytes < 0 ? "−" : bytes > 0 ? "+" : "") + n.toFixed(i ? 1 : 0) + " " + ["B","KB","MB","GB","TB"][i];
+    }
+
+    let software = [];
+    async function loadSoftware() {
+      const data = await api("/api/software");
+      software = data.apps || [];
+      renderSoftware();
+    }
+
+    function renderSoftware() {
+      const en = currentLang === "en";
+      const query = document.getElementById("mapSearch").value.trim().toLowerCase();
+      const list = software.filter(a => [a.name,a.publisher,...a.paths.map(p => p.path)].join(" ").toLowerCase().includes(query));
+      document.getElementById("mapHint").textContent = list.length + (en
+        ? " matches · Estimated per app, excluding nested paths and links. Do not sum across apps."
+        : " 项 · 按关联路径估算，同一软件排除嵌套目录和联接。不同软件可能共用目录。");
+      const size = n => formatSpace(n).replace("+","");
+      const max = Math.max(1,list[0]?.size_bytes || 0);
+      document.getElementById("mapRows").innerHTML = list.map(a => {
+        const drives = [...new Set(a.paths.map(p=>p.drive))].join(" / ") || a.install_drive;
+        return '<details class="log-row"><summary style="cursor:pointer;overflow-wrap:anywhere"><b>'
+          + escapeHtml(a.name) + '</b> <span class="muted">'+escapeHtml(a.version || "")+' · '+escapeHtml(drives || "–")+'</span> <strong style="float:right">'
+          + (a.paths.length ? size(a.size_bytes) : (en ? "Unmeasured" : "未测量"))+'</strong></summary>'
+          + '<div class="bar" style="margin:8px 0"><div style="background:var(--accent);width:'+100*a.size_bytes/max+'%"></div></div>'
+          + a.paths.map(p=>'<div class="log-row" style="overflow-wrap:anywhere;"><b>'+size(p.size_bytes)+'</b> · '
+          + escapeHtml(en ? LABEL_EN[p.label] || p.label : labelMeta[p.label]?.zh || p.label)
+          + (p.counted ? "" : (en ? " (excluded)" : "（不重复计入）"))+' · <span class="path-code">'+escapeHtml(p.path)+'</span></div>').join("")
+          + '</details>';
+      }).join("");
+    }
+
+    function exportSoftware() {
+      if (!confirm(currentLang==="en" ? "Export all software and local paths as JSON? Keep this file private." : "将全部软件及其关联路径导出为本地 JSON 文件，可能含私人信息，请妥善保管。")) return;
+      const json = JSON.stringify({exported:new Date().toISOString(),apps:software},
+        (_,value) => typeof value === "string" ? maskPath(value) : value,2);
+      const url = URL.createObjectURL(new Blob([json],{type:"application/json"}));
+      const a=document.createElement("a");
+      a.href=url;
+      a.download="DiskLineage-software.json";
+      a.click();
+      setTimeout(()=>URL.revokeObjectURL(url),10000);
+    }
+
+    function renderChanges(data) {
+      const en = currentLang === "en", c = data.changes || {};
+      const title = document.getElementById("growthTitle"), body = document.getElementById("growthBody");
+      const usage = Object.entries(c.drives || {}).map(([d,n]) => d+" "+formatSpace(n)).join("   ·   ");
+      title.textContent = (en ? "Space changes" : "空间变化") + "   ·   " + (usage || (c.at
+        ? (en ? "Baseline saved" : "已记录基线") : (en ? "Waiting for first scan" : "等待首次扫描")));
+      const rows = c.rows || [], max = Math.max(1, ...rows.map(r => Math.abs(r.delta)));
+      const subtitle = c.previous ? (c.mode === "full" ? (en ? "Full" : "完整扫描") : (en ? "Quick" : "快速扫描"))
+        + " · " + c.previous.slice(0,16).replace("T"," ") + " → " + c.at.slice(0,16).replace("T"," ")
+        : (en ? "Run two scans in the same mode to compare." : "同一模式扫描两次后，可查看各盘净变化和目录变化排行。");
+      body.innerHTML = '<div class="muted" style="margin:12px 0">'+escapeHtml(subtitle)+'</div>';
+      if (c.previous) body.innerHTML += rows.map(r => {
+        const color = r.delta > 0 ? "var(--warn)" : "var(--success)";
+        return '<div class="log-row" style="display:grid;grid-template-columns:minmax(0,1fr) 20% 100px;align-items:center;gap:12px">'
+          + '<span class="path-code" style="overflow-wrap:anywhere">'+escapeHtml(r.path)+'</span>'
+          + '<div class="bar" style="margin:0"><div style="background:'+color+';width:'+Math.max(1,Math.abs(r.delta)*100/max)+'%"></div></div>'
+          + '<b style="text-align:right;color:'+color+'">'+formatSpace(r.delta)+'</b></div>';
+      }).join("") + '<div class="muted" style="margin-top:8px">'+(en ? "Up to 12 paths measured in both scans. Partial paths excluded." : "仅列出两次均完整读取的目录，按变化绝对值显示前 12 项。盘符净变化包含其他文件和系统开销。")+'</div>';
+      const history = data.history || [];
+      if (history.length > 1) {
+        const list = document.createElement("details");
+        list.style.marginTop = "12px";
+        list.innerHTML = "<summary style='cursor:pointer'>"+(en?"Disk usage history":"已用空间历史")+" · "+history.length+"</summary>";
+        for (const h of [...history].reverse()) {
+          const line = document.createElement("div");
+          line.className = "log-row";
+          line.textContent = h.at.slice(0,19).replace("T"," ")+"   ·   "+Object.entries(h.usage).map(([d,n])=> d+" "+formatSpace(n).replace("+","")).join("   ·   ");
+          list.append(line);
+        }
+        body.append(list);
+      }
+    }
+
     async function loadOverview() {
       const data = await api("/api/overview");
+      renderChanges(data);
+      const enMap = currentLang === "en";
+      document.getElementById("mapTitle").textContent = enMap ? "Software footprint" : "软件占用地图";
+      document.getElementById("mapSearch").placeholder = enMap ? "Software, publisher or path" : "搜索软件、厂商或路径";
+      document.getElementById("exportApps").textContent = enMap ? "Export inventory" : "导出本地清单";
+      if (document.getElementById("softwareMap").open) loadSoftware();
       labelMeta = data.label_meta || {};
       currentDrives = data.drives || [];
       cachedLogs.large_files = data.large_files || [];
@@ -777,9 +892,9 @@
                <div>${isEn ? "Reconciliation: Accounted" : "空间对账：已归因"} <b>${r.accounted_human}</b> (${r.accounted_pct}%) · ${isEn ? "Uncounted/Protected" : "未计入/权限受限"} <b>${r.uncounted_human}</b></div>
                <div style="font-size:11px; color:var(--text-3); margin-top:2px;">${isEn ? "Uncounted space includes System Volume Information, WindowsApps, Recycle Bin, or small files." : escapeHtml(r.note || "")}</div>
              </div>`
-          : `<div class="recon-box">${isEn ? "Run Full Exact Baseline Scan for complete space reconciliation." : "尚未完成首次精确建档，点右上角「首次全盘精确建档」可完成空间对账。"}</div>`;
+          : `<div class="recon-box">${isEn ? "Run Full scan for complete space reconciliation." : "尚未完成首次精确建档，点右上角「完整扫描」查看空间对账。"}</div>`;
         const baseBadge = base.completed
-          ? `<span class="badge" style="background:#dcfce7; color:#15803d;">${isEn ? "Exact Baseline" : "已精确建档"}</span>`
+          ? `<span class="badge" style="background:#dcfce7; color:#15803d;">${isEn ? "Full scan" : "已完整扫描"}</span>`
           : `<span class="badge" style="background:#fef3c7; color:#b45309;">${isEn ? "Quick Mode" : "快速模式"}</span>`;
         return `
           <div class="card">
@@ -824,11 +939,21 @@
       loadPaths();
     }
 
+    let searchTimer, pathRequest = 0;
+    function scheduleSearch() {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(loadPaths,200);
+    }
     async function loadPaths() {
+      const request = ++pathRequest;
       const q = encodeURIComponent(document.getElementById("searchInput").value.trim());
       const drive = encodeURIComponent(document.getElementById("driveFilter").value);
       const data = await api(`/api/paths?label=${encodeURIComponent(currentLabel)}&drive=${drive}&q=${q}&lang=${encodeURIComponent(currentLang)}`);
+      if (request !== pathRequest) return;
       currentItems = data.items || [];
+      const visible = new Set(currentItems.filter(i=>i.cleanup_allowed).map(i=>i.id));
+      for (const id of selectedIds) if (!visible.has(id)) selectedIds.delete(id);
+      document.getElementById("chkAll").checked = visible.size > 0 && selectedIds.size === visible.size;
       renderPaths();
     }
 
@@ -877,15 +1002,15 @@
           ? `<button class="btn sm danger" onclick="recycleSingleRow(${item.id})">${isEn ? "Recycle Bin" : "移入回收站"}</button>`
           : ``;
         const locateBtn = `<button class="btn sm" data-path="${escapeHtml(item.path)}" onclick="revealPath(this.dataset.path, ${item.id})" title="${isEn ? "Reveal in File Explorer" : "在 Windows 资源管理器中打开并选中"}">${isEn ? "📂 Locate" : "📂 定位"}</button>`;
-        const migrateBtn = (!item.is_reparse_point && item.label !== "system_core")
+        const migrateBtn = (!item.is_reparse_point && item.action_status === "none" && item.label !== "system_core" && item.role !== "migrated_target")
           ? `<button class="btn sm" onclick="openMigrate(${item.id})">${isEn ? "Migrate" : "迁移到其他盘"}</button>`
           : ``;
         const inspectBtn = `<button class="btn sm" onclick="openInspect(${item.id})">${isEn ? "Deep Inspect" : "深度思考"}</button>`;
 
         const isSafeImpact = ["rebuildable_cache", "installer"].includes(item.label);
         const subTitle = isEn
-          ? "Actionable sub-items detected (safe to clean without touching main app):"
-          : "检测到可直接精准清理的子项（不影响软件主体，点击即移入回收站）：";
+          ? "Actionable sub-items detected (review before recycling):"
+          : "检测到可直接精准清理的子项（需核对后确认）：";
         const subActionsHtml = (item.sub_actions && item.sub_actions.length)
           ? `<div class="sub-actions-strip">
                <div class="sub-actions-title">${subTitle}</div>
@@ -1003,14 +1128,14 @@
         const confirmMsg =
           `即将安全移入 Windows 回收站：\n` +
           `• 路径：${item.path}\n` +
-          `• 预计释放：${item.size_human}\n\n` +
-          `删除会带来的影响：\n${item.delete_impact || "移入回收站后可随时还原。"}\n\n` +
+          `• 拟回收：${item.size_human}\n\n` +
+          `删除会带来的影响：\n${item.delete_impact || "请先核对内容及本机回收站设置。"}\n\n` +
           `确认继续移入回收站吗？`;
         if (!confirm(confirmMsg)) return;
         const done = await api("/api/cleanup", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ path_ids: [pathId], dry_run: false }),
+          body: JSON.stringify({ path_ids: [pathId], plan: preview.plan, dry_run: false }),
         });
         alert(done.results?.[0]?.message || "操作完成");
         selectedIds.delete(pathId);
@@ -1028,8 +1153,9 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ path_ids: ids, dry_run: true }),
         });
+        cleanupPlan = res.plan;
         document.getElementById("cleanupSummary").innerHTML =
-          `共选中 <b>${res.requested}</b> 项，通过护栏校验 <b>${res.eligible_or_done}</b> 项，预计安全释放 <b style="color:var(--success)">${res.total_reclaim_human}</b>（全部移入回收站，可随时还原）。`;
+          `共选中 <b>${res.requested}</b> 项，通过护栏校验 <b>${res.eligible_or_done}</b> 项，拟回收 <b style="color:var(--success)">${res.total_reclaim_human}</b>（回收站仍占空间）。`;
         document.getElementById("cleanupDetails").innerHTML = (res.results || []).map(r => {
           const it = currentItems.find(x => x.id === r.id);
           const imp = it?.delete_impact ? `<div style="color:var(--danger); font-size:12px; margin-top:2px;">删除影响：${escapeHtml(it.delete_impact)}</div>` : "";
@@ -1050,15 +1176,15 @@
         const res = await api("/api/cleanup", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ path_ids: Array.from(selectedIds), dry_run: false }),
+          body: JSON.stringify({ path_ids: Array.from(selectedIds), plan: cleanupPlan, dry_run: false }),
         });
-        alert(`清理完成：成功移入回收站 ${res.eligible_or_done} 项（释放约 ${res.total_reclaim_human}），跳过/失败 ${res.blocked_or_failed} 项。`);
+        alert(`清理完成：成功移入回收站 ${res.eligible_or_done} 项（涉及约 ${res.total_reclaim_human}），跳过/失败 ${res.blocked_or_failed} 项。`);
         selectedIds.clear();
         closeModal("cleanupModal");
         await refreshAll();
       } finally {
         btn.textContent = "确认移入回收站";
-        btn.disabled = false;
+        btn.disabled = true;
       }
     }
 
@@ -1082,7 +1208,7 @@
           ? `<div style="margin-top:10px; padding:10px; background:var(--surface); border:1px solid var(--border); border-radius:8px; white-space:pre-wrap;"><b>🤖 AI 深度分析（${escapeHtml(res.llm_status || "已启用")}）：</b>\n${escapeHtml(res.llm_analysis)}</div>`
           : (res.llm_status && res.llm_status !== "disabled"
               ? `<div style="margin-top:8px; color:var(--danger); font-size:12px;">⚠️ ${escapeHtml(res.llm_status)}</div>`
-              : `<div class="muted" style="margin-top:6px;">提示：当前为 0-Token 本地推理模式；如需对疑难目录启用大模型分析，可在 config.json 中将 llm.enabled 设为 true 并配置 API Key（支持 DeepSeek / OpenAI / Ollama）。</div>`);
+              : `<div class="muted" style="margin-top:6px;">提示：当前为 0-Token 本地推理模式；如需对疑难目录启用大模型分析，可在右上角 AI 设置中启用（支持 DeepSeek / OpenAI / Ollama）。</div>`);
         const relHtml = (res.related_paths || []).length
           ? res.related_paths.map(r => `<div class="log-row"><span class="path-code">${escapeHtml(r.path)}</span> <span class="muted">(${escapeHtml(r.label_zh)} · ${r.size_human})</span></div>`).join("")
           : `<div class="muted">未发现其他跨目录关联路径</div>`;
@@ -1120,7 +1246,7 @@
             <div class="log-box" style="max-height:130px; margin-top:6px;">${relHtml}</div>
           </div>
           <div>
-            <b>内部 2 层结构预览（按体积降序，冗余版本/缓存子目录支持精准清理）：</b>
+            <b>内部 2 层结构预览（按体积降序，版本仅供核对，缓存需确认后清理）：</b>
             <div class="log-box" style="max-height:220px; margin-top:6px;">${treeHtml}</div>
           </div>
         `;
@@ -1129,11 +1255,11 @@
       }
     }
 
-    async function recycleSubpath(fullPath, impactText = "") {
+    async function recycleSubpath(fullPath, impactText = "", duplicate = false) {
       const preview = await api("/api/recycle_subpath", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ path: fullPath, dry_run: true }),
+        body: JSON.stringify({ path: fullPath, duplicate, dry_run: true }),
       });
       if (!preview.ok) {
         alert("已拦截: " + preview.message);
@@ -1141,12 +1267,12 @@
       }
       const impactBlock = impactText
         ? `\n\n删除会带来的影响：\n${impactText}`
-        : `\n\n删除会带来的影响：\n仅移入 Windows 回收站，不影响同级其他活跃版本或软件本体，可随时从回收站还原。`;
+        : `\n\n删除会带来的影响：\n请核对内容和应用依赖。`;
       if (!confirm(preview.message + impactBlock + "\n\n确认移入 Windows 回收站吗？")) return;
       const done = await api("/api/recycle_subpath", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ path: fullPath, dry_run: false }),
+        body: JSON.stringify({ path: fullPath, duplicate, plan:preview.plan, dry_run: false }),
       });
       alert(done.message);
       if (done.ok) {
@@ -1271,17 +1397,19 @@
         alert("请先在上方文件夹列表里点选目标目录，或点推荐按钮。");
         return;
       }
+      document.getElementById("btnConfirmMigrate").disabled = true;
       const res = await api("/api/migrate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ path_id: migratingPathId, target_base_dir: targetBase, dry_run: dryRun }),
+        body: JSON.stringify({ path_id: migratingPathId, target_base_dir: targetBase, plan: migrationPlan, dry_run: dryRun }),
       });
       const box = document.getElementById("migratePreviewBox");
       box.style.color = res.ok ? "var(--success)" : "var(--danger)";
       box.textContent = res.message;
+      migrationPlan = res.plan || "";
       if (dryRun) {
         document.getElementById("btnConfirmMigrate").disabled = !res.ok;
-      } else if (res.ok) {
+      } else if (res.ok || res.partial) {
         alert(res.message);
         closeModal("migrateModal");
         await refreshAll();
@@ -1295,6 +1423,7 @@
     async function openAiSettings() {
       const st = await api("/api/settings/llm");
       document.getElementById("aiEnabled").checked = !!st.enabled;
+      document.getElementById("aiAuto").checked = !!st.auto_download;
       document.getElementById("aiBase").value = st.api_base || "";
       document.getElementById("aiModel").value = st.model || "";
       document.getElementById("aiKey").value = "";
@@ -1306,6 +1435,8 @@
 
     function applyAiPreset(kind) {
       document.getElementById("aiEnabled").checked = true;
+      document.getElementById("aiKey").value = "";
+      document.getElementById("aiAuto").checked = false;
       if (kind === "bailian") {
         document.getElementById("aiBase").value = "https://dashscope.aliyuncs.com/compatible-mode/v1";
         document.getElementById("aiModel").value = "qwen-plus";
@@ -1324,12 +1455,14 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           enabled: document.getElementById("aiEnabled").checked,
+          auto_download: document.getElementById("aiAuto").checked,
           api_base: document.getElementById("aiBase").value.trim(),
           model: document.getElementById("aiModel").value.trim(),
           api_key: document.getElementById("aiKey").value.trim(),
         }),
       });
       alert(res.message || "已保存");
+      document.getElementById("aiKey").value = "";
       closeModal("aiModal");
     }
 
@@ -1373,8 +1506,8 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ min_size_mb: 30 }),
       });
-      cachedLogs.duplicates = res;
-      renderLogs();
+      if (!res.started) alert("已有任务运行中。");
+      startPollScanStatus();
     }
 
     function renderLogs() {
@@ -1405,7 +1538,7 @@
                   <span class="badge" style="background:${f.recommend_keep ? '#dcfce7; color:#15803d' : '#fee2e2; color:#b91c1c'};">${escapeHtml(f.role_hint)}</span>
                   <span class="path-code" style="margin-left:6px;">${escapeHtml(f.path)}</span>
                 </div>
-                ${f.recommend_keep ? "" : `<button class="btn xs danger" data-path="${escapeHtml(f.path)}" onclick="recycleSubpath(this.dataset.path, '该文件在另一位置有 100% 字节级相同的备份副本，移入回收站不会丢失数据。')">移入回收站</button>`}
+                ${f.recommend_keep ? "" : `<button class="btn xs danger" data-path="${escapeHtml(f.path)}" onclick="recycleSubpath(this.dataset.path, '已核对主副本内容，仍请确认应用不依赖此路径。', true)">移入回收站</button>`}
               </div>
             `).join("")}
           </div>
@@ -1430,7 +1563,7 @@
             · <span class="path-code">${escapeHtml(f.path)}</span>
             <div class="muted" style="margin-top:3px;">建议：${escapeHtml(f.advice || "-")}</div>
           </div>
-        `).join("") : `<div class="muted">当前筛选下暂无超大单文件（点右上角「首次全盘精确建档」可采集全盘 >200MB 大文件）。</div>`);
+        `).join("") : `<div class="muted">当前筛选下暂无超大单文件（点右上角「完整扫描」可采集全盘 >200MB 大文件）。</div>`);
       } else if (currentLogTab === "blackholes") {
         const list = cachedLogs.blackholes || [];
         box.innerHTML = list.length ? list.map(b => `
@@ -1439,7 +1572,7 @@
             · <span class="path-code">${escapeHtml(b.path)}</span>
             <div class="muted" style="margin-top:3px;">官方安全建议：${escapeHtml(b.advice || "-")}</div>
           </div>
-        `).join("") : `<div class="muted">暂无隐形黑洞记录，运行「首次全盘精确建档」后将列出休眠文件、虚拟内存、WinSxS、Windows 更新缓存等大户。</div>`;
+        `).join("") : `<div class="muted">暂无隐形黑洞记录，运行「完整扫描」后将列出休眠文件、虚拟内存、WinSxS、Windows 更新缓存等大户。</div>`;
       } else if (currentLogTab === "events") {
         const list = cachedLogs.events || [];
         box.innerHTML = list.length ? list.map(e => {
@@ -1478,7 +1611,7 @@
 
     async function triggerScan(mode) {
       if (mode === "full") {
-        const ok = confirm("【首次全盘精确建档】会取消 2 秒采样截断，精确统计 C:\\Windows 与全盘目录及超大单文件 Top 60，首次可能耗时 2~5 分钟（后台运行不卡页面），完成后后续由哨兵实时增量同步。\n\n确认开始吗？");
+        const ok = confirm("将取消目录采样上限，统计可访问的目录和大文件。耗时取决于文件数量和磁盘速度。扫描不清理文件。\n\n确认开始吗？");
         if (!ok) return;
       }
       await api("/api/scan", {
@@ -1500,12 +1633,15 @@
       const banner = document.getElementById("scanBanner");
       const btnFull = document.getElementById("btnFullScan");
       const btnQuick = document.getElementById("btnQuickScan");
+      document.getElementById("cancelDedup").style.display = st.running && st.mode === "dedup" ? "inline-flex" : "none";
+      document.getElementById("cancelDedup").hidden = false;
       if (st.running) {
+        if (!scanPollTimer) scanPollTimer = setInterval(pollScanOnce, 1500);
         banner.style.display = "block";
         btnFull.disabled = true;
         btnQuick.disabled = true;
         document.getElementById("scanBannerTitle").textContent =
-          (st.mode === "full" ? "正在执行【首次全盘精确建档】" : "正在执行【快速扫描】") + ` · ${st.stage} (${st.percent}%)`;
+          (st.mode === "dedup" ? "重复文件检查" : st.mode === "full" ? "正在执行【完整扫描】" : "正在执行【快速扫描】") + ` · ${st.stage} (${st.percent}%)`;
         document.getElementById("scanBannerTime").textContent = `已耗时 ${st.elapsed_sec}s`;
         document.getElementById("scanBannerBar").style.width = `${Math.max(5, st.percent)}%`;
         document.getElementById("scanBannerDetail").textContent = st.detail || "";
@@ -1620,7 +1756,7 @@
         if (latestId > lastSeenWatcherEventId) {
           lastSeenWatcherEventId = latestId;
           await Promise.all([loadOverview(), loadPaths(), loadLogs()]);
-          if (st.latest_event) {
+          if (st.latest_event && st.latest_event.event_type !== "watch_removed") {
             showLiveCaptureBanner(st.latest_event);
           }
         }
@@ -1688,7 +1824,9 @@
     async function refreshAll() {
       try {
         await Promise.all([loadOverview(), loadPaths(), loadLogs(), loadWatcherStatus()]);
-      } catch (e) {}
+        renderLogs();
+        renderPaths();
+      } catch (e) { console.warn(e); }
     }
 
     try {

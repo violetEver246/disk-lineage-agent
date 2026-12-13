@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -17,6 +18,7 @@ class LineageDB:
     """SQLite 线索链数据库：记录实体、7 类标注路径、事件链、沉淀规则与操作审计日志。"""
 
     def __init__(self, db_path: Path = DB_PATH) -> None:
+        self._depth = 0
         self.db_path = db_path
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.conn = sqlite3.connect(str(self.db_path), timeout=15.0, check_same_thread=False)
@@ -26,6 +28,24 @@ class LineageDB:
         self.conn.execute("PRAGMA foreign_keys = ON;")
         self._init_schema()
         self._migrate_schema()
+
+    def _commit(self):
+        if not self._depth:
+            self.conn.commit()
+
+    @contextmanager
+    def atomic(self):
+        name = f"batch_{self._depth}"
+        self.conn.execute(f"SAVEPOINT {name}")
+        self._depth += 1
+        try:
+            yield
+        except BaseException:
+            self.conn.execute(f"ROLLBACK TO {name}")
+            raise
+        finally:
+            self._depth -= 1
+            self.conn.execute(f"RELEASE {name}")
 
     def close(self) -> None:
         self.conn.close()
@@ -120,13 +140,14 @@ class LineageDB:
                 updated_at TEXT NOT NULL
             );
 
+            CREATE INDEX IF NOT EXISTS idx_paths_nocase ON paths(path COLLATE NOCASE);
             CREATE INDEX IF NOT EXISTS idx_paths_entity ON paths(entity_id);
             CREATE INDEX IF NOT EXISTS idx_paths_drive ON paths(drive);
             CREATE INDEX IF NOT EXISTS idx_events_type ON events(event_type);
             CREATE INDEX IF NOT EXISTS idx_large_files_size ON large_files(size_bytes DESC);
             """
         )
-        self.conn.commit()
+        self._commit()
 
     def _migrate_schema(self) -> None:
         """兼容旧版数据库，自动补充新增字段。"""
@@ -144,7 +165,7 @@ class LineageDB:
             if col_name not in cols:
                 self.conn.execute(sql)
         self.conn.execute("CREATE INDEX IF NOT EXISTS idx_paths_label ON paths(label)")
-        self.conn.commit()
+        self._commit()
 
     def upsert_entity(
         self,
@@ -175,7 +196,7 @@ class LineageDB:
                 """,
                 (name, kind, publisher, version, status, install_drive, notes, now, row["id"]),
             )
-            self.conn.commit()
+            self._commit()
             return int(row["id"])
 
         cur = self.conn.execute(
@@ -186,7 +207,7 @@ class LineageDB:
             """,
             (canonical_key, name, kind, publisher, version, status, install_drive, notes, now, now),
         )
-        self.conn.commit()
+        self._commit()
         return int(cur.lastrowid)
 
     def upsert_path(
@@ -211,11 +232,34 @@ class LineageDB:
         sub_json = json.dumps(sub_actions or [], ensure_ascii=False)
 
         existing = self.conn.execute(
-            "SELECT id, label, user_confirmed FROM paths WHERE path = ?", (norm_path,)
+            "SELECT id, label, user_confirmed, role, action_status FROM paths WHERE path = ? COLLATE NOCASE",
+            (norm_path,),
         ).fetchone()
         if existing:
             # 如果用户已经人工确认过标签（如标为「用户资产」），自动扫描绝不覆盖用户的标注
-            final_label = existing["label"] if existing["user_confirmed"] else label
+            if existing["action_status"] == "migrated" or (
+                existing["role"] == "migrated_target" and existing["action_status"] == "none"
+            ):
+                self.conn.execute(
+                    "UPDATE paths SET size_bytes=?,last_checked=? WHERE id=?",
+                    (int(size_bytes), now, existing["id"]),
+                )
+                self._commit()
+                return int(existing["id"])
+            if existing["action_status"] in {"recycled", "missing"} and existing["label"] in {
+                "installer",
+                "orphan_residue",
+                "rebuildable_cache",
+            }:
+                self.conn.execute("UPDATE paths SET user_confirmed=0 WHERE id=?", (existing["id"],))
+                final_label = label
+            else:
+                final_label = existing["label"] if existing["user_confirmed"] else label
+            if final_label != label:
+                delete_impact = "人工锁定标注，请按实际内容判断。"
+                recommendation = "遵循人工标注，请先核对文件用途。"
+            if final_label != "active_app":
+                sub_json = "[]"
             self.conn.execute(
                 """
                 UPDATE paths
@@ -246,7 +290,7 @@ class LineageDB:
                     existing["id"],
                 ),
             )
-            self.conn.commit()
+            self._commit()
             return int(existing["id"])
 
         cur = self.conn.execute(
@@ -274,15 +318,15 @@ class LineageDB:
                 now,
             ),
         )
-        self.conn.commit()
+        self._commit()
         return int(cur.lastrowid)
 
     def update_path_label(self, path_id: int, label: str, user_confirmed: bool = True) -> bool:
         cur = self.conn.execute(
-            "UPDATE paths SET label = ?, user_confirmed = ?, last_checked = ? WHERE id = ?",
+            "UPDATE paths SET label = ?, user_confirmed = ?, last_checked = ?, delete_impact='', recommendation='已人工确认，请按实际内容判断。', sub_actions_json='[]' WHERE id = ?",
             (label, 1 if user_confirmed else 0, utc_now(), path_id),
         )
-        self.conn.commit()
+        self._commit()
         return cur.rowcount > 0
 
     def update_path_action_status(self, path_id: int, action_status: str, note: str = "") -> None:
@@ -296,7 +340,7 @@ class LineageDB:
                 "UPDATE paths SET action_status = ?, last_checked = ? WHERE id = ?",
                 (action_status, utc_now(), path_id),
             )
-        self.conn.commit()
+        self._commit()
 
     def get_path_by_id(self, path_id: int) -> dict[str, Any] | None:
         row = self.conn.execute(
@@ -352,7 +396,7 @@ class LineageDB:
                 utc_now(),
             ),
         )
-        self.conn.commit()
+        self._commit()
         return int(cur.lastrowid)
 
     def log_action(
@@ -373,13 +417,11 @@ class LineageDB:
             """,
             (path_id, action_type, source_path, target_path, int(size_bytes), status, message, utc_now()),
         )
-        self.conn.commit()
+        self._commit()
         return int(cur.lastrowid)
 
     def list_action_logs(self, limit: int = 30) -> list[dict[str, Any]]:
-        rows = self.conn.execute(
-            "SELECT * FROM action_logs ORDER BY id DESC LIMIT ?", (limit,)
-        ).fetchall()
+        rows = self.conn.execute("SELECT * FROM action_logs ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
         return [dict(r) for r in rows]
 
     def upsert_rule(
@@ -404,9 +446,17 @@ class LineageDB:
                 source = excluded.source,
                 updated_at = excluded.updated_at
             """,
-            (pattern.lower(), software_name, default_cache_hint, migration_strategy, risk_level, source, utc_now()),
+            (
+                pattern.lower(),
+                software_name,
+                default_cache_hint,
+                migration_strategy,
+                risk_level,
+                source,
+                utc_now(),
+            ),
         )
-        self.conn.commit()
+        self._commit()
 
     def find_learned_rule(self, text: str) -> dict[str, Any] | None:
         lowered = text.lower()
@@ -418,11 +468,13 @@ class LineageDB:
 
     def get_summary_stats(self) -> dict[str, int]:
         entities = self.conn.execute("SELECT COUNT(*) FROM entities").fetchone()[0]
-        paths = self.conn.execute("SELECT COUNT(*) FROM paths WHERE action_status != 'recycled'").fetchone()[0]
+        paths = self.conn.execute(
+            "SELECT COUNT(*) FROM paths WHERE action_status NOT IN ('recycled','missing')"
+        ).fetchone()[0]
         events = self.conn.execute("SELECT COUNT(*) FROM events").fetchone()[0]
         rules = self.conn.execute("SELECT COUNT(*) FROM learned_rules").fetchone()[0]
         pending = self.conn.execute(
-            "SELECT COUNT(*) FROM paths WHERE label = 'pending' AND action_status != 'recycled'"
+            "SELECT COUNT(*) FROM paths WHERE label = 'pending' AND action_status NOT IN ('recycled','missing')"
         ).fetchone()[0]
         return {
             "entities": entities,
@@ -437,14 +489,11 @@ class LineageDB:
             """
             SELECT label, COUNT(*) AS cnt, COALESCE(SUM(size_bytes), 0) AS total_bytes
             FROM paths
-            WHERE action_status != 'recycled'
+            WHERE action_status NOT IN ('recycled','missing')
             GROUP BY label
             """
         ).fetchall()
-        return {
-            r["label"]: {"count": int(r["cnt"]), "total_bytes": int(r["total_bytes"])}
-            for r in rows
-        }
+        return {r["label"]: {"count": int(r["cnt"]), "total_bytes": int(r["total_bytes"])} for r in rows}
 
     def list_paths_filtered(
         self,
@@ -457,7 +506,7 @@ class LineageDB:
         clauses: list[str] = []
         params: list[Any] = []
         if not include_recycled:
-            clauses.append("p.action_status != 'recycled'")
+            clauses.append("p.action_status NOT IN ('recycled','missing')")
         if label and label != "all":
             clauses.append("p.label = ?")
             params.append(label)
@@ -506,7 +555,7 @@ class LineageDB:
             SELECT ev.*, e.name AS entity_name
             FROM events ev
             LEFT JOIN entities e ON ev.entity_id = e.id
-            WHERE ev.event_type IN ('download_detected', 'silent_pending_tagged', 'software_installed', 'software_uninstalled')
+            WHERE ev.event_type IN ('download_detected', 'silent_pending_tagged', 'software_installed', 'software_uninstalled','watch_removed')
             ORDER BY ev.id DESC
             LIMIT 1
             """
@@ -531,7 +580,7 @@ class LineageDB:
             """,
             (norm_path, drive, int(size_bytes), ext, category, advice, utc_now()),
         )
-        self.conn.commit()
+        self._commit()
 
     def search_lineage(self, keyword: str) -> list[dict[str, Any]]:
         return self.list_paths_filtered(search=keyword, limit=100)
@@ -557,13 +606,14 @@ class LineageDB:
                 evidence = evidence || '；注册表监听确认对应软件已卸载',
                 recommendation = '对应软件已卸载，确认无个人数据后可安全移入回收站清理。',
                 last_checked = ?
-            WHERE entity_id = ? AND user_confirmed = 0 AND label != 'system_core'
+            WHERE entity_id = ? AND user_confirmed = 0 AND label = 'active_app' AND role != 'migrated_target' AND action_status = 'none'
             """,
             (utc_now(), eid),
         )
-        self.conn.commit()
+        self._commit()
         rows = self.conn.execute(
-            "SELECT * FROM paths WHERE entity_id = ? AND action_status != 'recycled'", (eid,)
+            "SELECT * FROM paths WHERE entity_id = ? AND action_status='none' AND label='orphan_residue' AND user_confirmed=0",
+            (eid,),
         ).fetchall()
         return [dict(r) for r in rows]
 
@@ -587,7 +637,7 @@ class LineageDB:
                     now,
                 ),
             )
-        self.conn.commit()
+        self._commit()
 
     def list_large_files(self, drive: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
         if drive and drive != "all":
@@ -610,7 +660,7 @@ class LineageDB:
             """,
             (key, json.dumps(value, ensure_ascii=False), utc_now()),
         )
-        self.conn.commit()
+        self._commit()
 
     def get_meta(self, key: str, default: Any = None) -> Any:
         row = self.conn.execute("SELECT value_json FROM scan_meta WHERE key = ?", (key,)).fetchone()
@@ -625,21 +675,95 @@ class LineageDB:
         """实时增量同步：当哨兵捕获文件新增/删除时，自动累加或扣减已纳管父目录的体积（0 Token）。"""
         if delta_bytes == 0:
             return 0
-        norm_child = str(Path(child_path)).lower()
-        rows = self.conn.execute(
-            "SELECT id, path, size_bytes FROM paths WHERE action_status != 'recycled'"
-        ).fetchall()
-        updated = 0
+        parents = [str(p) for p in Path(child_path).parents]
+        if not parents:
+            return 0
+        marks = ",".join("?" for _ in parents)
+        cur = self.conn.execute(
+            f"""UPDATE paths SET size_bytes=max(0,size_bytes+?), last_checked=?
+            WHERE path COLLATE NOCASE IN ({marks}) AND action_status NOT IN ('recycled','missing') AND is_reparse_point=0""",
+            (delta_bytes, utc_now(), *parents),
+        )
+        self._commit()
+        return cur.rowcount
+
+    def mark_removed(self, path: Path, reason: str, note: str):
+        prefix = str(path) + chr(92)
+        args = (str(path), len(prefix), prefix)
+        where = "path=? COLLATE NOCASE OR substr(path,1,?)=? COLLATE NOCASE"
+        self.conn.execute(
+            f"UPDATE paths SET action_status=?,recommendation=?,last_checked=? WHERE {where}",
+            (reason, note, utc_now(), *args),
+        )
+        self.conn.execute(f"DELETE FROM large_files WHERE {where}", args)
+        self.set_meta("duplicate_groups", {})
+        self._commit()
+
+    def software_map(self):
+        groups = {}
+        rows = self.conn.execute("""
+            SELECT e.id,e.name,e.version,e.publisher,e.install_drive,p.path,p.drive,p.role,
+                   p.size_bytes,p.label,p.is_reparse_point,p.last_checked
+              FROM entities e LEFT JOIN paths p ON e.id=p.entity_id AND p.action_status NOT IN ('recycled','missing')
+             WHERE e.kind='software' AND e.status NOT IN ('uninstalled','downloaded')
+             ORDER BY e.id, length(p.path)
+        """)
+        roots = set()
+        for row in rows:
+            app = groups.setdefault(
+                row["id"],
+                {
+                    "name": row["name"],
+                    "publisher": row["publisher"],
+                    "version": row["version"],
+                    "install_drive": row["install_drive"],
+                    "size_bytes": 0,
+                    "paths": [],
+                },
+            )
+            if not row["path"]:
+                continue
+            path = Path(row["path"])
+            nested = any((row["id"], parent) in roots for parent in (path, *path.parents))
+            counted = not nested and not row["is_reparse_point"]
+            if counted:
+                app["size_bytes"] += row["size_bytes"]
+                roots.add((row["id"], path))
+            app["paths"].append(
+                {
+                    "path": str(path),
+                    "drive": row["drive"],
+                    "size_bytes": row["size_bytes"],
+                    "counted": counted,
+                    "label": row["label"],
+                    "role": row["role"],
+                }
+            )
+        return sorted(groups.values(), key=lambda a: (-a["size_bytes"], a["name"].casefold()))
+
+    def save_snapshot(self, mode, sizes, drives):
+        key = f"snapshot_{mode}"
+        old = self.get_meta(key, {})
         now = utc_now()
-        for r in rows:
-            parent_norm = str(r["path"]).lower().rstrip("\\")
-            if norm_child.startswith(parent_norm + "\\"):
-                new_size = max(0, int(r["size_bytes"] or 0) + int(delta_bytes))
-                self.conn.execute(
-                    "UPDATE paths SET size_bytes = ?, last_checked = ? WHERE id = ?",
-                    (new_size, now, r["id"]),
-                )
-                updated += 1
-        if updated:
-            self.conn.commit()
-        return updated
+        current = {str(p).lower(): size for p, size in sizes.items()}
+        changes = []
+        for p, size in sizes.items():
+            before = old.get("sizes", {}).get(str(p).lower())
+            if before is not None and before != size:
+                changes.append({"path": str(p), "delta": size - before, "size": size})
+        changes.sort(key=lambda row: abs(row["delta"]), reverse=True)
+        usage = {d["drive"]: d["used"] for d in drives}
+        result = {
+            "mode": mode,
+            "at": now,
+            "previous": old.get("at"),
+            "rows": changes[:12],
+            "drives": {k: v - old["usage"][k] for k, v in usage.items() if k in old.get("usage", {})},
+            "observed": len(current),
+        }
+        with self.atomic():
+            self.set_meta(key, {"at": now, "sizes": current, "usage": usage})
+            self.set_meta("space_changes", result)
+            history = self.get_meta("space_history", [])
+            self.set_meta("space_history", (history + [{"at": now, "usage": usage}])[-60:])
+        return result

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 
 from src.config import DB_PATH, load_config
@@ -17,7 +18,7 @@ def cmd_scan(args: argparse.Namespace) -> None:
     mode = "full" if getattr(args, "full", False) else "quick"
     try:
         if mode == "full":
-            print("正在执行【首次全盘精确建档】（多线程无截断，首次可能耗时 2~5 分钟，完成后后续由哨兵实时增量同步）...")
+            print("正在执行【完整扫描】（多线程无截断，统计可访问目录，耗时取决于磁盘与文件数量）...")
         else:
             print("正在执行全盘快速扫描与跨盘证据关联（0 Token，不会修改或删除任何文件）...")
 
@@ -30,14 +31,18 @@ def cmd_scan(args: argparse.Namespace) -> None:
         recon = result.get("reconciliation", {})
         for d in result["drives"]:
             r = recon.get(d["drive"], {})
-            acct_str = f" | 已归因 {r.get('accounted_human', '-')} ({r.get('accounted_pct', 0)}%)" if r else ""
+            acct_str = (
+                f" | 已归因 {r.get('accounted_human', '-')} ({r.get('accounted_pct', 0)}%)" if r else ""
+            )
             print(
                 f"  {d['drive']}  总计 {format_bytes(d['total']):>10} | "
                 f"已用 {format_bytes(d['used']):>10} ({d['used_pct']}%) | "
                 f"剩余 {format_bytes(d['free']):>10}{acct_str}"
             )
 
-        print(f"\n=== 2. 已索引全盘注册表软件: {result['installed_apps_count']} 个 | 超大单文件(>200MB): {result.get('large_files_count', 0)} 个 ===")
+        print(
+            f"\n=== 2. 已索引全盘注册表软件: {result['installed_apps_count']} 个 | 超大单文件(>200MB): {result.get('large_files_count', 0)} 个 ==="
+        )
         print("\n=== 3. C 盘占用 Top 大户与跨盘归因（前 15 项）===")
         for item in result["findings"][:15]:
             lbl = LABEL_META.get(item["label"], {}).get("zh", item["label"])
@@ -109,7 +114,9 @@ def cmd_query(args: argparse.Namespace) -> None:
             print(f"=== 最近 {len(events)} 条线索事件 ===")
             for ev in events:
                 tag = "LLM" if ev["used_llm"] else "0-Token"
-                print(f"  #{ev['id']} [{ev['created_at']}] [{tag}] {ev['event_type']} | {ev['path'] or ev['entity_name'] or '-'}")
+                print(
+                    f"  #{ev['id']} [{ev['created_at']}] [{tag}] {ev['event_type']} | {ev['path'] or ev['entity_name'] or '-'}"
+                )
                 if ev["advice"]:
                     first_line = ev["advice"].splitlines()[0]
                     print(f"      {first_line}")
@@ -134,20 +141,28 @@ def cmd_query(args: argparse.Namespace) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="disk-lineage-agent",
-        description="全盘线索链管理与 24h 零 Token 接管 Agent（无参数直接启动图形化 Web 控制台）",
+        description="全盘线索链管理与 默认本地 接管 Agent（无参数直接启动图形化 Web 控制台）",
     )
     sub = parser.add_subparsers(dest="command", required=False)
 
     p_scan = sub.add_parser("scan", help="执行全盘只读扫描、7 类标注与跨盘证据关联")
-    p_scan.add_argument("--full", action="store_true", help="首次全盘精确建档（无截断统计 + C:\\Windows + 超大单文件 Top 60 + 空间对账）")
+    p_scan.add_argument(
+        "--full",
+        action="store_true",
+        help="完整扫描（无截断统计 + C:\\Windows + 超大单文件 Top 500 + 空间对账）",
+    )
     p_scan.set_defaults(func=cmd_scan)
 
-    p_watch = sub.add_parser("watch", help="启动 24h 零 Token 三合一哨兵（下载建议 + 桌面/文档静默待定 + 注册表安装卸载联动）")
+    p_watch = sub.add_parser(
+        "watch", help="启动 默认本地 三合一哨兵（下载建议 + 桌面/文档静默待定 + 注册表安装卸载联动）"
+    )
     p_watch.add_argument("--simulate", type=str, default="", help="对指定本地文件模拟一次下载触发")
     p_watch.add_argument("--no-notify", action="store_true", help="模拟测试时不弹出桌面通知")
     p_watch.set_defaults(func=cmd_watch)
 
-    p_web = sub.add_parser("web", help="启动本地交互式 Web 控制台（查看证据链、管理待定池、批量移入回收站与无痛迁移）")
+    p_web = sub.add_parser(
+        "web", help="启动本地交互式 Web 控制台（查看证据链、管理待定池、批量移入回收站与无痛迁移）"
+    )
     p_web.add_argument("--host", type=str, default="", help="监听地址（默认 127.0.0.1）")
     p_web.add_argument("--port", type=int, default=0, help="监听端口（默认 8765）")
     p_web.add_argument("--no-browser", action="store_true", help="启动时不自动打开浏览器")
@@ -155,7 +170,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_query = sub.add_parser("query", help="查询 SQLite 线索库中的标注、跨盘路径与事件链")
     p_query.add_argument("keyword", nargs="?", default="", help="按软件名或路径关键字搜索线索链")
-    p_query.add_argument("--label", type=str, default="all", help="按标注过滤（如 pending / rebuildable_cache / orphan_residue）")
+    p_query.add_argument(
+        "--label",
+        type=str,
+        default="all",
+        help="按标注过滤（如 pending / rebuildable_cache / orphan_residue）",
+    )
     p_query.add_argument("--drive", type=str, default="all", help="按盘符筛选（如 C:）")
     p_query.add_argument("--events", action="store_true", help="查看最近的线索事件日志")
     p_query.add_argument("--limit", type=int, default=15, help="显示条数上限")
@@ -165,6 +185,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     parser = build_parser()
     args = parser.parse_args()
     if not args.command:
