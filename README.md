@@ -4,7 +4,7 @@
 
 **Installed an app on D: but losing space on C:?** Compare scans, see which folders grew and check which app may own them. You can investigate without moving a file or enabling AI.
 
-**[Download for Windows x64 (portable ZIP)](https://github.com/violetEver246/disk-lineage-agent/releases/latest/download/DiskLineageAgent-Windows-x64.zip)** · [Release notes and SHA-256](https://github.com/violetEver246/disk-lineage-agent/releases/latest) · [Report an issue](https://github.com/violetEver246/disk-lineage-agent/issues/new/choose)
+**[Try online demo (no download)](https://violetEver246.github.io/disk-lineage-agent/?lang=en)** · **[Download for Windows x64 (portable ZIP)](https://github.com/violetEver246/disk-lineage-agent/releases/latest/download/DiskLineageAgent-Windows-x64.zip)** · [Release notes and SHA-256](https://github.com/violetEver246/disk-lineage-agent/releases/latest) · [Report an issue](https://github.com/violetEver246/disk-lineage-agent/issues/new/choose)
 
 [中文下载指南](README.zh-CN.md) · 解压后双击 DiskLineageAgent.exe，点击「快速扫描」。默认本地运行，无需安装 Python。
 

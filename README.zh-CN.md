@@ -4,7 +4,7 @@
 
 **软件装在 D 盘，为什么 C 盘还在变小？** 看清哪些目录变大了、可能属于哪个软件，再决定是否需要处理。第一次使用只需扫描，无需交出文件或配置 AI。
 
-**[下载 Windows 免安装版（ZIP）](https://github.com/violetEver246/disk-lineage-agent/releases/latest/download/DiskLineageAgent-Windows-x64.zip)**　·　[版本说明与 SHA-256](https://github.com/violetEver246/disk-lineage-agent/releases/latest)　·　[反馈问题](https://github.com/violetEver246/disk-lineage-agent/issues/new/choose)
+**[在线交互体验（免下载）](https://violetEver246.github.io/disk-lineage-agent/?lang=zh)**　·　**[下载 Windows 免安装版（ZIP）](https://github.com/violetEver246/disk-lineage-agent/releases/latest/download/DiskLineageAgent-Windows-x64.zip)**　·　[版本说明与 SHA-256](https://github.com/violetEver246/disk-lineage-agent/releases/latest)　·　[反馈问题](https://github.com/violetEver246/disk-lineage-agent/issues/new/choose)
 
 下载后解压到独立文件夹，双击 DiskLineageAgent.exe，点「快速扫描」。不需要安装 Python。程序尚未做商业代码签名，运行前请核对来源和校验值。
 
