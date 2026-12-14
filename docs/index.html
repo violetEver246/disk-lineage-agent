@@ -3,110 +3,317 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
-<title>软件装在 D 盘，C 盘怎么又满了？ · Disk Lineage Agent</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self'; media-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>软件明明装在 D 盘，为什么 C 盘还是越来越小？ · Disk Lineage Agent</title>
+<!--
+  Optional Zero-Cookie Privacy-Friendly Analytics (disabled by default to keep strict connect-src 'none'):
+  1) GoatCounter: update CSP connect-src/script-src to allow https://gc.zgo.at and https://<your-site>.goatcounter.com, then uncomment:
+     <script data-goatcounter="https://<your-site>.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
+  2) Cloudflare Web Analytics: allow https://static.cloudflareinsights.com in CSP and paste your Cloudflare beacon script.
+-->
 <style>
 *{box-sizing:border-box}
-body{margin:0;font:16px/1.65 "Segoe UI","Microsoft YaHei",sans-serif;color:#142640;background:#eff4fa;--warn:#ac5006;--success:#037565;--accent:#315cdc}
-main{width:min(100% - 32px,940px);margin:24px auto}
-header,article{border-radius:22px;padding:clamp(19px,4vw,40px)}
-header{background:#0d1930;color:#fff}
-header>div,nav,footer,.line,.header-meta{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between}
-header b{font-size:20px}
-header small{color:#92efdb}
-h1{font-size:clamp(29px,5vw,49px);line-height:1.28;letter-spacing:-.04em;margin:27px 0 18px}
-em{color:#67e1bf;font-style:normal;display:inline-block}
+html{scroll-behavior:smooth}
+body{
+  margin:0;
+  font:16px/1.65 "Segoe UI","Microsoft YaHei",sans-serif;
+  color:#142640;
+  background:#eff4fa;
+  --warn:#ac5006;
+  --success:#037565;
+  --success-bg:#e3f8f1;
+  --accent:#315cdc;
+  --accent-hover:#2149bf;
+  --muted:#566b84;
+  --border:#d4deeb;
+}
+main{width:min(100% - 28px,960px);margin:20px auto 36px}
+header.hero{
+  background:#0d1930;
+  color:#fff;
+  border-radius:22px;
+  padding:clamp(22px,4.5vw,42px);
+}
+.hero-top,.nav-row,.footer-links,.line,.header-meta,.hero-actions{
+  display:flex;
+  align-items:center;
+  gap:12px;
+  flex-wrap:wrap;
+  justify-content:space-between;
+}
+.hero-top b{font-size:20px;letter-spacing:-.01em}
+header small{color:#92efdb;font-size:13.5px}
+h1{font-size:clamp(28px,5vw,46px);line-height:1.26;letter-spacing:-.035em;margin:24px 0 14px}
+h1 em{color:#67e1bf;font-style:normal;display:inline-block}
+h2{font-size:clamp(20px,3vw,24px);line-height:1.35;margin:0 0 10px;letter-spacing:-.02em}
+h3{font-size:17px;margin:0 0 8px}
 p{margin:10px 0}
-header p{color:#c0d2ec}
-article{background:white;margin:18px 0;box-shadow:0 5px 30px #15376109}
+.hero-sub{color:#c9d8ef;max-width:64ch;font-size:16.5px}
+.hero-actions{justify-content:flex-start;margin-top:22px}
+.section-card{
+  background:#fff;
+  border-radius:20px;
+  padding:clamp(18px,4vw,34px);
+  margin:18px 0;
+  box-shadow:0 5px 30px #15376109;
+}
 button,input,a{font:inherit}
 button,a{cursor:pointer;text-underline-offset:4px}
-button,.cta{display:inline-block;color:#fff;background:#315cdc;padding:10px 20px;border-radius:12px;border:0;font-weight:650;text-decoration:none}
-button:hover,.cta:hover{background:#2149bf}
-button:disabled{background:#e3eaf3;color:#536681;cursor:default}
-#langToggle{background:#182a4c;color:#dbeafe;border:1px solid #35507f;padding:6px 12px;border-radius:10px;font-size:14px;font-weight:600}
+.btn,.cta{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:6px;
+  color:#fff;
+  background:var(--accent);
+  padding:11px 20px;
+  border-radius:12px;
+  border:0;
+  font-weight:650;
+  text-decoration:none;
+  text-align:center;
+}
+.btn:hover,.cta:hover{background:var(--accent-hover)}
+.btn:disabled{background:#e3eaf3;color:#536681;cursor:default}
+.btn-secondary{background:#1b3158;color:#eaf2ff;border:1px solid #3c5b91}
+.btn-secondary:hover{background:#254275}
+.btn-outline{background:#fff;color:#1b3158;border:1px solid #b8c7dc}
+.btn-outline:hover{background:#f3f6fb}
+.btn-ghost-dark{background:rgba(255,255,255,.08);color:#dbeafe;border:1px solid #3d588a}
+.btn-ghost-dark:hover{background:rgba(255,255,255,.16)}
+#langToggle{
+  background:#182a4c;
+  color:#dbeafe;
+  border:1px solid #35507f;
+  padding:6px 12px;
+  border-radius:10px;
+  font-size:14px;
+  font-weight:600;
+}
 #langToggle:hover{background:#233b69}
+.copy-feedback{
+  margin-top:12px;
+  font-size:14px;
+  color:#67e1bf;
+  min-height:22px;
+}
+.copy-feedback-light{
+  margin-top:10px;
+  font-size:14px;
+  color:var(--success);
+  min-height:20px;
+}
+.video-wrap{
+  width:100%;
+  max-width:360px;
+  margin:16px auto 0;
+  border-radius:18px;
+  overflow:hidden;
+  background:#0d1930;
+  box-shadow:0 12px 32px rgba(13,25,48,.16);
+}
+.video-wrap video{
+  display:block;
+  width:100%;
+  height:auto;
+}
+.video-caption{
+  text-align:center;
+  color:var(--muted);
+  font-size:14px;
+  margin-top:12px;
+}
+.grid-3{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:14px;
+  margin-top:14px;
+}
+.grid-2{
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:16px;
+  margin-top:14px;
+}
+.mini-card{
+  background:#f7faff;
+  border:1px solid #dce6f3;
+  border-radius:14px;
+  padding:16px;
+}
+.mini-card p{font-size:14.5px;color:#334863;margin:6px 0 0}
+.trust-list{margin:8px 0 0;padding-left:20px;font-size:14.5px;color:#273b56}
+.trust-list li{margin:6px 0}
+.steps-row{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:12px;
+  margin:14px 0 18px;
+}
+.step-chip{
+  background:#f4f7fc;
+  border:1px solid var(--border);
+  border-radius:12px;
+  padding:12px 14px;
+  font-size:14.5px;
+}
+.step-chip b{display:block;color:var(--accent);margin-bottom:3px}
 input{border-radius:10px;border:1px solid #97afca;padding:9px 12px;width:100%;margin:14px 0}
-#reset{background:none;color:#445476;padding:8px}
+#reset{background:none;color:#445476;padding:8px 12px;border-radius:10px;border:0;font-weight:600}
 #reset:hover{background:#edf2f8}
-#prompt{font-weight:600;font-size:19px;margin:22px 0}
+#prompt{font-weight:600;font-size:18.5px;margin:20px 0}
 #count{font-size:14px;color:#4b607b}
 summary{cursor:pointer;font-weight:650}
-article>details{margin:18px 0 0;border:1px solid #d4deeb;border-radius:14px;padding:15px}
+.section-card details{margin:14px 0 0;border:1px solid var(--border);border-radius:14px;padding:14px 16px;background:#fff}
 .path-code{font:15px/1.55 Consolas,monospace;overflow-wrap:anywhere}
-.log-row{padding:13px 0;border-top:1px solid #dee6ef}
+.log-row{padding:12px 0;border-top:1px solid #dee6ef}
 .log-row:last-child{padding-bottom:2px}
-.muted,footer{color:#566b84;font-size:14px}
+.muted,footer{color:var(--muted);font-size:14px}
 .bar{height:9px;background:#dee8f3;border-radius:10px;overflow:hidden}
 .bar>div{height:100%;border-radius:10px}
-#result{background:#e3f8f1;border-radius:14px;padding:16px;color:#105347;margin:18px 0 0}
-footer{padding:8px 12px 22px;justify-content:start}
-a{color:#254eb6}
-footer small{width:100%;font-size:14px}
-h2{font-size:19px;margin:0}
+#result{background:var(--success-bg);border-radius:14px;padding:16px;color:#105347;margin:18px 0 0}
 #plot{display:flex;border-radius:7px;overflow:hidden;height:13px;background:#e9f0f8;margin:14px 0 8px}
 #plot span{display:block;background:#637ec7}
 #plot span+span{background:#f2b451}
 #plotKey{font-size:14px;color:#526581;margin:0 0 12px}
+.faq-ans{margin-top:8px;font-size:14.5px;color:#334863}
+footer{padding:10px 4px 12px}
+footer a{color:#254eb6}
+footer .cta{color:#fff}
+footer small{display:block;width:100%;font-size:13.5px;margin-top:12px}
+@keyframes scanFocus{
+  0%{box-shadow:0 0 0 0 rgba(49,92,220,.55)}
+  60%{box-shadow:0 0 0 10px rgba(49,92,220,0)}
+  100%{box-shadow:0 0 0 0 rgba(49,92,220,0)}
+}
+.pulse{animation:scanFocus 1.1s ease 2}
+@media(max-width:760px){
+  .grid-3,.grid-2,.steps-row{grid-template-columns:1fr}
+}
 @media(max-width:560px){
-  main{margin-top:15px}
+  main{margin-top:12px}
+  .hero-actions .btn,.hero-actions .cta{width:100%}
   #growthBody .log-row{grid-template-columns:minmax(0,1fr) 80px!important;gap:5px!important}
   #growthBody .bar{grid-row:2;grid-column:1/-1}
   .path-code{font-size:13px}
   summary strong{float:none!important;display:block}
-  button{padding:10px 14px}
-  article>details{padding:11px}
+  .btn,.cta{padding:10px 14px}
+  .section-card details{padding:12px}
 }
 </style>
 </head>
 <body>
 <main>
-<header>
-  <div>
-    <b>Disk Lineage Agent</b>
-    <span class="header-meta">
-      <small id="badgeText">v0.2.0 · 在线交互演示</small>
-      <button id="langToggle" type="button" aria-label="Switch language">EN</button>
-    </span>
-  </div>
-  <h1 id="heroTitle">软件装在 D 盘，<em>C 盘怎么又满了？</em></h1>
-  <p id="heroSub">用虚构的 Studio 应用试一遍。全程使用示例数据，不读取你的磁盘，不上传信息。</p>
-</header>
-<article>
-  <nav>
-    <button id="scan" type="button">模拟快速扫描</button>
-    <span id="count">09:00　使用软件前</span>
-    <button id="reset" type="button">重新体验</button>
-  </nav>
-  <p id="prompt" aria-live="polite"></p>
-  <section id="data" hidden>
-    <div id="plot"><span></span><span></span></div>
-    <div id="plotKey" class="line"></div>
-    <details id="map" open>
-      <summary id="mapSummary">软件占用地图</summary>
-      <input aria-label="搜索软件、厂商或路径" type="search" id="mapSearch" placeholder="试着搜索 Studio">
-      <div id="mapHint" class="muted"></div>
-      <p id="empty" hidden>示例里只有 Studio 和 Notes，清空搜索可查看全部。</p>
-      <div id="mapRows"></div>
-    </details>
-    <details id="growth">
-      <summary id="growthTitle"></summary>
-      <div id="growthBody"></div>
-    </details>
-    <p id="result" hidden></p>
+  <header class="hero">
+    <div class="hero-top">
+      <b>Disk Lineage Agent</b>
+      <span class="header-meta">
+        <small id="badgeText">v0.2.0 · 开源免费 · 默认本地运行</small>
+        <button id="langToggle" type="button" aria-label="Switch language">EN</button>
+      </span>
+    </div>
+    <h1 id="heroTitle">软件明明装在 D 盘，<em>为什么 C 盘还是越来越小？</em></h1>
+    <p class="hero-sub" id="heroSub">找出空间去了哪里，了解目录可能属于哪个软件。默认本地只读扫描，无需安装也能先在线试一遍。</p>
+    <div class="hero-actions">
+      <a class="cta" id="btnTryDemo" href="#demoSection">在线体验，无需安装</a>
+      <a class="btn btn-secondary" id="btnDownloadHero" href="https://github.com/violetEver246/disk-lineage-agent/releases/latest/download/DiskLineageAgent-Windows-x64.zip" rel="noreferrer" target="_blank">下载 Windows 版</a>
+      <button class="btn btn-ghost-dark" id="btnCopyUrl" type="button">📋 复制电脑端下载地址</button>
+    </div>
+    <div class="copy-feedback" id="copyFeedback" role="status" aria-live="polite"></div>
+  </header>
+
+  <section class="section-card" id="videoSection">
+    <h2 id="videoHeading">24 秒看懂：怎么找出 D 盘软件在 C 盘留下的空间</h2>
+    <div class="video-wrap">
+      <video id="demoVideo" controls playsinline preload="metadata" poster="media/poster.png">
+        <source src="media/demo.mp4" type="video/mp4">
+      </video>
+    </div>
+    <p class="video-caption" id="videoCaption">24 秒操作演示（采用虚构 Studio 示例数据，展示跨盘目录定位与两次扫描变化对比）</p>
   </section>
-</article>
-<footer>
-  <a class="cta" id="linkRelease" href="https://github.com/violetEver246/disk-lineage-agent/releases/latest" rel="noreferrer" target="_blank">查看 Windows 免安装版</a>
-  <a id="linkRepo" href="https://github.com/violetEver246/disk-lineage-agent" rel="noreferrer" target="_blank">GitHub 仓库</a>
-  <a id="linkTrial" href="https://github.com/violetEver246/disk-lineage-agent/issues/2" rel="noreferrer" target="_blank">参与首批试用</a>
-  <a id="linkFeedback" href="https://github.com/violetEver246/disk-lineage-agent/issues/new?template=02-feedback.yml" rel="noreferrer" target="_blank">反馈试用体验</a>
-  <small id="footerNote">点击链接会打开 GitHub。Windows x64 版尚未签名，下载前请核对来源，运行前请核对 SHA-256。反馈时请隐去个人路径。</small>
-</footer>
+
+  <section class="section-card" id="questionsSection">
+    <h2 id="questionsHeading">帮你先搞清楚这 3 件事</h2>
+    <div class="grid-3">
+      <div class="mini-card">
+        <h3 id="q1Title">① 谁在偷偷占用空间？</h3>
+        <p id="q1Body">同一模式扫描两次，「空间变化」直接按增长量排出来是谁在持续变大，不用对着静态文件夹盲猜。</p>
+      </div>
+      <div class="mini-card">
+        <h3 id="q2Title">② 哪些目录属于同一个软件？</h3>
+        <p id="q2Body">「软件占用地图」结合注册表与路径线索，把软件在 D 盘的安装目录和 C 盘的关联目录串到一起（标注估算，删前自行核对）。</p>
+      </div>
+      <div class="mini-card">
+        <h3 id="q3Title">③ 删除之前能知道有什么影响吗？</h3>
+        <p id="q3Body">扫描全程只读，不会自动删除任何文件；清理前先说明删除影响并经过预览确认，只移入 Windows 回收站。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="section-card" id="demoSection">
+    <h2 id="demoHeading">在线交互体验（示例数据）</h2>
+    <p class="muted" id="demoIntro">用虚构的 Studio 应用试一遍完整追踪流程。页面不读取你的磁盘，不上传任何信息。</p>
+    <nav class="nav-row" style="margin-top:16px">
+      <button class="btn" id="scan" type="button">模拟快速扫描</button>
+      <span id="count">09:00　使用软件前</span>
+      <button id="reset" type="button">重新体验</button>
+    </nav>
+    <p id="prompt" aria-live="polite"></p>
+    <section id="data" hidden>
+      <div id="plot"><span></span><span></span></div>
+      <div id="plotKey" class="line"></div>
+      <details id="map" open>
+        <summary id="mapSummary">软件占用地图</summary>
+        <input aria-label="搜索软件、厂商或路径" type="search" id="mapSearch" placeholder="试着搜索 Studio">
+        <div id="mapHint" class="muted"></div>
+        <p id="empty" hidden>示例里只有 Studio 和 Notes，清空搜索可查看全部。</p>
+        <div id="mapRows"></div>
+      </details>
+      <details id="growth">
+        <summary id="growthTitle"></summary>
+        <div id="growthBody"></div>
+      </details>
+      <p id="result" hidden></p>
+    </section>
+  </section>
+
+  <section class="section-card" id="trustSection">
+    <h2 id="trustHeading">安全边界与当前局限（透明说明）</h2>
+    <div class="grid-2">
+      <div class="mini-card">
+        <h3 id="safeTitle">核心安全机制</h3>
+        <ul class="trust-list" id="safeList"></ul>
+      </div>
+      <div class="mini-card">
+        <h3 id="limitTitle">坦诚说明当前限制</h3>
+        <ul class="trust-list" id="limitList"></ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="section-card" id="faqSection">
+    <h2 id="faqHeading">3 步上手与常见问题</h2>
+    <div class="steps-row" id="guideSteps"></div>
+    <div id="faqList"></div>
+  </section>
+
+  <footer>
+    <div class="footer-links">
+      <a class="cta" id="linkRelease" href="https://github.com/violetEver246/disk-lineage-agent/releases/latest" rel="noreferrer" target="_blank">查看 Windows 免安装版</a>
+      <button class="btn btn-outline" id="btnCopyUrlFooter" type="button">📋 复制电脑端下载地址</button>
+      <a id="linkRepo" href="https://github.com/violetEver246/disk-lineage-agent" rel="noreferrer" target="_blank">GitHub 源代码</a>
+      <a id="linkTrial" href="https://github.com/violetEver246/disk-lineage-agent/issues/2" rel="noreferrer" target="_blank">参与首批试用</a>
+      <a id="linkFeedback" href="https://github.com/violetEver246/disk-lineage-agent/issues/new?template=02-feedback.yml" rel="noreferrer" target="_blank">反馈试用体验</a>
+      <a id="linkChangelog" href="https://github.com/violetEver246/disk-lineage-agent/blob/main/CHANGELOG.md" rel="noreferrer" target="_blank">更新日志</a>
+    </div>
+    <div class="copy-feedback-light" id="copyFeedbackFooter" role="status" aria-live="polite"></div>
+    <small id="footerNote">点击链接会打开 GitHub。Windows x64 版尚未签名，下载前请核对来源，运行前请核对 SHA-256。反馈时请隐去个人路径。</small>
+  </footer>
 </main>
 <script>
 'use strict';
 
+const RELEASE_LATEST_URL = 'https://github.com/violetEver246/disk-lineage-agent/releases/latest';
 const PRIVACY_MASK = false;
 const labelMeta = {
   active_app: { zh: '活跃软件/依赖' },
@@ -117,15 +324,37 @@ const LABEL_EN = {
   pending: 'Pending'
 };
 
+function trackEvent(name) {
+  if (window.goatcounter && typeof window.goatcounter.count === 'function') {
+    window.goatcounter.count({ path: name, event: true });
+  }
+}
+
 const I18N = {
   zh: {
     htmlLang: 'zh-CN',
-    docTitle: '软件装在 D 盘，C 盘怎么又满了？ · Disk Lineage Agent',
-    badge: 'v0.2.0 · 在线交互演示',
+    docTitle: '软件明明装在 D 盘，为什么 C 盘还是越来越小？ · Disk Lineage Agent',
+    badge: 'v0.2.0 · 开源免费 · 默认本地运行',
     toggleBtn: 'EN',
     toggleAria: 'Switch to English',
-    heroTitle: '软件装在 D 盘，<em>C 盘怎么又满了？</em>',
-    heroSub: '用虚构的 Studio 应用试一遍。全程使用示例数据，不读取你的磁盘，不上传信息。',
+    heroTitle: '软件明明装在 D 盘，<em>为什么 C 盘还是越来越小？</em>',
+    heroSub: '找出空间去了哪里，了解目录可能属于哪个软件。默认本地只读扫描，无需安装也能先在线试一遍。',
+    btnTryDemo: '在线体验，无需安装',
+    btnDownloadHero: '下载 Windows 版',
+    btnCopyUrl: '📋 复制电脑端下载地址',
+    copyDone: '✓ 已复制发布页地址，回到电脑浏览器粘贴即可下载并核对 SHA-256',
+    copyFail: '无法自动复制，请手动复制该地址：' + RELEASE_LATEST_URL,
+    videoHeading: '24 秒看懂：怎么找出 D 盘软件在 C 盘留下的空间',
+    videoCaption: '24 秒操作演示（采用虚构 Studio 示例数据，展示跨盘目录定位与两次扫描变化对比）',
+    questionsHeading: '帮你先搞清楚这 3 件事',
+    q1Title: '① 谁在偷偷占用空间？',
+    q1Body: '同一模式扫描两次，「空间变化」直接按增长量排出来是谁在持续变大，不用对着静态文件夹盲猜。',
+    q2Title: '② 哪些目录属于同一个软件？',
+    q2Body: '「软件占用地图」结合注册表与路径线索，把软件在 D 盘的安装目录和 C 盘的关联目录串到一起（标注估算，删前自行核对）。',
+    q3Title: '③ 删除之前能知道有什么影响吗？',
+    q3Body: '扫描全程只读，不会自动删除任何文件；清理前先说明删除影响并经过预览确认，只移入 Windows 回收站。',
+    demoHeading: '在线交互体验（示例数据）',
+    demoIntro: '用虚构的 Studio 应用试一遍完整追踪流程。页面不读取你的磁盘，不上传任何信息。',
     scanBtns: ['模拟快速扫描', '再次快速扫描', '已完成两次扫描'],
     resetBtn: '重新体验',
     counts: ['09:00　使用软件前', '09:00　已记录基线', '17:00　用过 Studio 后'],
@@ -140,20 +369,63 @@ const I18N = {
     empty: '示例里只有 Studio 和 Notes，清空搜索可查看全部。',
     plotKey: (size) => `<span>Studio · D 盘安装目录 2.1 GB</span><span>C 盘关联目录 ${size} GB</span>`,
     result: 'Studio 关联目录增长 3.2 GB，同时下载目录减少 819.2 MB（约 0.8 GB）。假设其他占用不变，C 盘已用空间净增 2.4 GB。软件归属只是估算，清理前请核对实际内容。',
+    trustHeading: '安全边界与当前局限（透明说明）',
+    safeTitle: '核心安全机制',
+    safeItems: [
+      'MIT 开源代码完全透明，有 Python 环境可直接审计并运行源码（python main.py）。',
+      '默认纯本地运行，不上传你的目录结构、文件名或私人数据。',
+      '扫描、查重与守护全程只读，绝不会悄悄自动删除文件。',
+      '无需配置 AI 即可使用全部核心功能；每次发布均附带完整的 SHA-256 校验值。'
+    ],
+    limitTitle: '坦诚说明当前限制',
+    limitItems: [
+      'Windows 免安装 .exe 尚未购买商业代码签名，系统可能弹出“未知发布者”提示，运行前请核对 GitHub 来源与 SHA-256。',
+      '软件占用地图中的归属关系是基于注册表与路径线索的估算，清理前请亲自打开目录确认。',
+      '使用目录联接迁移前，请先关闭相关软件并提前备份重要文件。'
+    ],
+    faqHeading: '3 步上手与常见问题',
+    steps: [
+      ['1. 解压运行', '下载 ZIP 解压到独立可写文件夹，双击 DiskLineageAgent.exe 打开本地网页。'],
+      ['2. 首次扫描', '先点「快速扫描」，在「软件占用地图」搜索熟悉的应用，看清它跨盘占用了哪些目录。'],
+      ['3. 对比变化', '正常用一段时间后再扫一次，直接看「空间变化」里增长最多的目录。']
+    ],
+    faqs: [
+      ['Windows 提示“已保护你的电脑 / 未知发布者”安全吗？', '因为这是独立开源小工具，目前尚未购买每年数百美元的商业代码签名证书。顾虑安全可以直接去 GitHub 仓库审计纯 Python 标准库源码（零第三方依赖），也可以在发布页核对 SHA-256 后再运行。'],
+      ['软件会收集我的硬盘文件列表或路径隐私吗？', '不会。软件默认只在你本机回环地址（127.0.0.1）运行；AI 分析默认关闭，只有你手动打开并配置自己的接口时才会在请求时发送对应目录线索。'],
+      ['点扫描或开启守护会自动删我的文件吗？', '绝对不会。扫描和 24h 守护都是只读监听与标注；任何清理都必须经过你先预览、再二次确认，且只移入 Windows 回收站（随时可还原）。'],
+      ['这个在线体验页会记录隐私或设置追踪 Cookie 吗？', '不会。本页使用严格的内容安全策略（connect-src none），不读取本机磁盘、不写入追踪 Cookie，也不加载任何广告或第三方追踪脚本。']
+    ],
     linkRelease: '查看 Windows 免安装版',
-    linkRepo: 'GitHub 仓库',
+    linkRepo: 'GitHub 源代码',
     linkTrial: '参与首批试用',
     linkFeedback: '反馈试用体验',
+    linkChangelog: '更新日志',
     footerNote: '点击链接会打开 GitHub。Windows x64 版尚未签名，下载前请核对来源，运行前请核对 SHA-256。反馈时请隐去个人路径。'
   },
   en: {
     htmlLang: 'en',
-    docTitle: 'Installed on D:, why is C: full again? · Disk Lineage Agent',
-    badge: 'v0.2.0 · Online Interactive Demo',
+    docTitle: 'Installed on D:, why is C: still shrinking? · Disk Lineage Agent',
+    badge: 'v0.2.0 · Open Source · Local by Default',
     toggleBtn: '中文',
     toggleAria: '切换到中文',
-    heroTitle: 'Installed on D:, <em>why is C: full again?</em>',
-    heroSub: 'Try the workflow with a fictional Studio app. Illustrative sample data only — reads no files and uploads nothing.',
+    heroTitle: 'Installed on D:, <em>why is C: still shrinking?</em>',
+    heroSub: 'See where your space went and which app may own each folder. Read-only and local by default — try the flow here before downloading.',
+    btnTryDemo: 'Try interactive demo',
+    btnDownloadHero: 'Download for Windows',
+    btnCopyUrl: '📋 Copy desktop download URL',
+    copyDone: '✓ Copied the release URL. Paste it on your PC browser to download and check SHA-256.',
+    copyFail: 'Could not copy automatically. Copy this URL manually: ' + RELEASE_LATEST_URL,
+    videoHeading: '24s Walkthrough: Spot D: Apps Writing to C:',
+    videoCaption: '24-second walkthrough (fictional Studio sample data showing cross-drive mapping and two-scan comparison)',
+    questionsHeading: '3 Questions Answered First',
+    q1Title: '① What is quietly consuming space?',
+    q1Body: 'Run two scans in the same mode and check Space changes — folders are ranked by real growth instead of guessing from static sizes.',
+    q2Title: '② Which folders belong to the same app?',
+    q2Body: 'Software footprint correlates registry installs and path hints across D: and C: (estimated attribution — verify before acting).',
+    q3Title: '③ Will I see the impact before deleting?',
+    q3Body: 'Scanning is read-only and never auto-deletes files. Cleanups show delete impact, require preview confirmation, and use the Recycle Bin.',
+    demoHeading: 'Online Interactive Demo (Sample Data)',
+    demoIntro: 'Step through the workflow using the fictional Studio app. Nothing is read from your disk or uploaded.',
     scanBtns: ['Simulate Quick Scan', 'Run Quick Scan Again', 'Two Scans Completed'],
     resetBtn: 'Reset',
     counts: ['09:00 · Before using Studio', '09:00 · Baseline saved', '17:00 · After using Studio'],
@@ -168,10 +440,37 @@ const I18N = {
     empty: 'Only Studio and Notes exist in this demo. Clear the search box to show all.',
     plotKey: (size) => `<span>Studio · D: install folder 2.1 GB</span><span>C: linked folder ${size} GB</span>`,
     result: 'Studio\'s linked folder grew by 3.2 GB while Downloads shrank by 819.2 MB (~0.8 GB). Assuming nothing else changed, C: used space increased by 2.4 GB net. App attribution is estimated; verify actual contents before deleting anything.',
+    trustHeading: 'Safety Guardrails & Honest Limitations',
+    safeTitle: 'Built-in Safeguards',
+    safeItems: [
+      'MIT open-source and zero third-party dependencies — inspect or run directly from source (python main.py).',
+      'Local by default: no directory trees, file names, or personal paths leave your PC.',
+      'Scanning, deduplication, and 24h Guardian are strictly read-only and never auto-delete files.',
+      'All core features work with zero AI configuration; every release includes SHA-256 checksums.'
+    ],
+    limitTitle: 'Honest Limitations',
+    limitItems: [
+      'The portable Windows .exe is currently unsigned, so Windows SmartScreen may warn about an unknown publisher — verify source and SHA-256 first.',
+      'Software ownership in the footprint map is estimated from registry and path clues; inspect folder contents before cleaning.',
+      'Close target applications and back up important data before migrating folders with NTFS junctions.'
+    ],
+    faqHeading: 'Quick Start & FAQ',
+    steps: [
+      ['1. Unzip & Launch', 'Extract the ZIP into a dedicated writable folder and double-click DiskLineageAgent.exe.'],
+      ['2. First Quick Scan', 'Click Quick Scan and check Software footprint to see an app\'s cross-drive paths.'],
+      ['3. Compare Growth', 'Run Quick Scan again after normal use to spot which folders grew the most in Space changes.']
+    ],
+    faqs: [
+      ['Why does Windows show an "Unknown publisher" SmartScreen warning?', 'As an independent open-source tool, the binary does not yet carry a commercial code-signing certificate. You can verify the published SHA-256 checksum or run directly from pure Python stdlib source.'],
+      ['Does this upload my file paths or personal data?', 'No. The desktop console binds only to 127.0.0.1. AI deep inspection is disabled by default and only calls your configured provider when explicitly triggered.'],
+      ['Can scanning or 24h Guardian delete files automatically?', 'Never. Scanning and watching only record observations. File removal requires a single-use preview confirmation and goes only to the Windows Recycle Bin.'],
+      ['Does this online demo page use tracking cookies?', 'No. It runs under a strict CSP (connect-src none), accesses zero local files, sets zero cookies, and loads no third-party tracker scripts.']
+    ],
     linkRelease: 'Get portable Windows ZIP',
     linkRepo: 'GitHub repository',
     linkTrial: 'Join early trial',
     linkFeedback: 'Share feedback',
+    linkChangelog: 'Changelog',
     footerNote: 'Links open GitHub in a new tab. Windows x64 builds are unsigned — verify the source and SHA-256 checksum before running. Keep personal paths private when sharing feedback.'
   }
 };
@@ -185,6 +484,7 @@ function detectInitialLang() {
 let currentLang = detectInitialLang();
 let software = [];
 let step = 0;
+let copyTimer = null;
 
 function maskPath(s) {
   if (!PRIVACY_MASK) return String(s);
@@ -243,19 +543,6 @@ function renderChanges(data) {
         + '<b style="text-align:right;color:' + color + '">' + formatSpace(r.delta) + '</b></div>';
     }).join('') + '<div class="muted" style="margin-top:8px">' + (en ? 'Up to 12 paths measured in both scans. Partial paths excluded.' : '仅列出两次均完整读取的目录，按变化绝对值显示前 12 项。盘符净变化包含其他文件和系统开销。') + '</div>';
   }
-  const history = data.history || [];
-  if (history.length > 1) {
-    const list = document.createElement('details');
-    list.style.marginTop = '12px';
-    list.innerHTML = '<summary style="cursor:pointer">' + (en ? 'Disk usage history' : '已用空间历史') + ' · ' + history.length + '</summary>';
-    for (const h of [...history].reverse()) {
-      const line = document.createElement('div');
-      line.className = 'log-row';
-      line.textContent = h.at.slice(0, 19).replace('T', ' ') + '   ·   ' + Object.entries(h.usage).map(([d, n]) => d + ' ' + formatSpace(n).replace('+', '')).join('   ·   ');
-      list.append(line);
-    }
-    body.append(list);
-  }
 }
 
 const el = id => document.getElementById(id);
@@ -277,16 +564,46 @@ function applyStaticStrings() {
   el('langToggle').setAttribute('aria-label', t.toggleAria);
   el('heroTitle').innerHTML = t.heroTitle;
   el('heroSub').textContent = t.heroSub;
+  el('btnTryDemo').textContent = t.btnTryDemo;
+  el('btnDownloadHero').textContent = t.btnDownloadHero;
+  el('btnCopyUrl').textContent = t.btnCopyUrl;
+  el('btnCopyUrlFooter').textContent = t.btnCopyUrl;
+
+  el('videoHeading').textContent = t.videoHeading;
+  el('videoCaption').textContent = t.videoCaption;
+
+  el('questionsHeading').textContent = t.questionsHeading;
+  el('q1Title').textContent = t.q1Title;
+  el('q1Body').textContent = t.q1Body;
+  el('q2Title').textContent = t.q2Title;
+  el('q2Body').textContent = t.q2Body;
+  el('q3Title').textContent = t.q3Title;
+  el('q3Body').textContent = t.q3Body;
+
+  el('demoHeading').textContent = t.demoHeading;
+  el('demoIntro').textContent = t.demoIntro;
   el('reset').textContent = t.resetBtn;
   el('mapSummary').textContent = t.mapSummary;
   el('mapSearch').setAttribute('aria-label', t.searchAria);
   el('mapSearch').placeholder = t.searchPlaceholder;
   el('empty').textContent = t.empty;
   el('result').textContent = t.result;
+
+  el('trustHeading').textContent = t.trustHeading;
+  el('safeTitle').textContent = t.safeTitle;
+  el('safeList').innerHTML = t.safeItems.map(item => '<li>' + escapeHtml(item) + '</li>').join('');
+  el('limitTitle').textContent = t.limitTitle;
+  el('limitList').innerHTML = t.limitItems.map(item => '<li>' + escapeHtml(item) + '</li>').join('');
+
+  el('faqHeading').textContent = t.faqHeading;
+  el('guideSteps').innerHTML = t.steps.map(s => '<div class="step-chip"><b>' + escapeHtml(s[0]) + '</b>' + escapeHtml(s[1]) + '</div>').join('');
+  el('faqList').innerHTML = t.faqs.map(f => '<details><summary>' + escapeHtml(f[0]) + '</summary><div class="faq-ans">' + escapeHtml(f[1]) + '</div></details>').join('');
+
   el('linkRelease').textContent = t.linkRelease;
   el('linkRepo').textContent = t.linkRepo;
   el('linkTrial').textContent = t.linkTrial;
   el('linkFeedback').textContent = t.linkFeedback;
+  el('linkChangelog').textContent = t.linkChangelog;
   el('footerNote').textContent = t.footerNote;
 }
 
@@ -336,8 +653,55 @@ function setLang(lang) {
   show(step, true);
 }
 
+async function copyDesktopUrl(targetFeedbackId) {
+  const t = I18N[currentLang];
+  let copied = false;
+  if (navigator.clipboard && window.isSecureContext) {
+    try {
+      await navigator.clipboard.writeText(RELEASE_LATEST_URL);
+      copied = true;
+    } catch (_) {}
+  }
+  if (!copied) {
+    const ta = document.createElement('textarea');
+    ta.value = RELEASE_LATEST_URL;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      copied = document.execCommand('copy');
+    } catch (_) {}
+    document.body.removeChild(ta);
+  }
+  const msg = copied ? t.copyDone : t.copyFail;
+  el('copyFeedback').textContent = targetFeedbackId === 'copyFeedback' ? msg : '';
+  el('copyFeedbackFooter').textContent = targetFeedbackId === 'copyFeedbackFooter' ? msg : '';
+  if (copyTimer) clearTimeout(copyTimer);
+  copyTimer = setTimeout(() => {
+    el('copyFeedback').textContent = '';
+    el('copyFeedbackFooter').textContent = '';
+  }, 4000);
+  trackEvent('copy-desktop-url');
+}
+
 el('langToggle').onclick = () => setLang(currentLang === 'zh' ? 'en' : 'zh');
-el('scan').onclick = () => show(Math.min(step + 1, 2));
+el('btnTryDemo').onclick = () => {
+  trackEvent('jump-to-demo');
+  const scanBtn = el('scan');
+  scanBtn.classList.remove('pulse');
+  void scanBtn.offsetWidth;
+  scanBtn.classList.add('pulse');
+};
+el('btnDownloadHero').onclick = () => trackEvent('click-download-hero');
+el('btnCopyUrl').onclick = () => copyDesktopUrl('copyFeedback');
+el('btnCopyUrlFooter').onclick = () => copyDesktopUrl('copyFeedbackFooter');
+el('scan').onclick = () => {
+  const next = Math.min(step + 1, 2);
+  show(next);
+  trackEvent('demo-step-' + next);
+};
 el('reset').onclick = () => show(0);
 el('mapSearch').oninput = search;
 
