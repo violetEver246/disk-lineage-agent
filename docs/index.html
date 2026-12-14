@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>软件装在 D 盘，C 盘怎么又满了？ · Disk Lineage Agent</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.65 "Segoe UI","Microsoft YaHei",sans-serif;color:#142640;background:#eff4fa;--warn:#ac5006;--success:#037565;--accent:#315cdc}
+main{width:min(100% - 32px,940px);margin:24px auto}
+header,article{border-radius:22px;padding:clamp(19px,4vw,40px)}
+header{background:#0d1930;color:#fff}
+header>div,nav,footer,.line,.header-meta{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between}
+header b{font-size:20px}
+header small{color:#92efdb}
+h1{font-size:clamp(29px,5vw,49px);line-height:1.28;letter-spacing:-.04em;margin:27px 0 18px}
+em{color:#67e1bf;font-style:normal;display:inline-block}
+p{margin:10px 0}
+header p{color:#c0d2ec}
+article{background:white;margin:18px 0;box-shadow:0 5px 30px #15376109}
+button,input,a{font:inherit}
+button,a{cursor:pointer;text-underline-offset:4px}
+button,.cta{display:inline-block;color:#fff;background:#315cdc;padding:10px 20px;border-radius:12px;border:0;font-weight:650;text-decoration:none}
+button:hover,.cta:hover{background:#2149bf}
+button:disabled{background:#e3eaf3;color:#536681;cursor:default}
+#langToggle{background:#182a4c;color:#dbeafe;border:1px solid #35507f;padding:6px 12px;border-radius:10px;font-size:14px;font-weight:600}
+#langToggle:hover{background:#233b69}
+input{border-radius:10px;border:1px solid #97afca;padding:9px 12px;width:100%;margin:14px 0}
+#reset{background:none;color:#445476;padding:8px}
+#reset:hover{background:#edf2f8}
+#prompt{font-weight:600;font-size:19px;margin:22px 0}
+#count{font-size:14px;color:#4b607b}
+summary{cursor:pointer;font-weight:650}
+article>details{margin:18px 0 0;border:1px solid #d4deeb;border-radius:14px;padding:15px}
+.path-code{font:15px/1.55 Consolas,monospace;overflow-wrap:anywhere}
+.log-row{padding:13px 0;border-top:1px solid #dee6ef}
+.log-row:last-child{padding-bottom:2px}
+.muted,footer{color:#566b84;font-size:14px}
+.bar{height:9px;background:#dee8f3;border-radius:10px;overflow:hidden}
+.bar>div{height:100%;border-radius:10px}
+#result{background:#e3f8f1;border-radius:14px;padding:16px;color:#105347;margin:18px 0 0}
+footer{padding:8px 12px 22px;justify-content:start}
+a{color:#254eb6}
+footer small{width:100%;font-size:14px}
+h2{font-size:19px;margin:0}
+#plot{display:flex;border-radius:7px;overflow:hidden;height:13px;background:#e9f0f8;margin:14px 0 8px}
+#plot span{display:block;background:#637ec7}
+#plot span+span{background:#f2b451}
+#plotKey{font-size:14px;color:#526581;margin:0 0 12px}
+@media(max-width:560px){
+  main{margin-top:15px}
+  #growthBody .log-row{grid-template-columns:minmax(0,1fr) 80px!important;gap:5px!important}
+  #growthBody .bar{grid-row:2;grid-column:1/-1}
+  .path-code{font-size:13px}
+  summary strong{float:none!important;display:block}
+  button{padding:10px 14px}
+  article>details{padding:11px}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div>
+    <b>Disk Lineage Agent</b>
+    <span class="header-meta">
+      <small id="badgeText">v0.2.0 · 在线交互演示</small>
+      <button id="langToggle" type="button" aria-label="Switch language">EN</button>
+    </span>
+  </div>
+  <h1 id="heroTitle">软件装在 D 盘，<em>C 盘怎么又满了？</em></h1>
+  <p id="heroSub">用虚构的 Studio 应用试一遍。全程使用示例数据，不读取你的磁盘，不上传信息。</p>
+</header>
+<article>
+  <nav>
+    <button id="scan" type="button">模拟快速扫描</button>
+    <span id="count">09:00　使用软件前</span>
+    <button id="reset" type="button">重新体验</button>
+  </nav>
+  <p id="prompt" aria-live="polite"></p>
+  <section id="data" hidden>
+    <div id="plot"><span></span><span></span></div>
+    <div id="plotKey" class="line"></div>
+    <details id="map" open>
+      <summary id="mapSummary">软件占用地图</summary>
+      <input aria-label="搜索软件、厂商或路径" type="search" id="mapSearch" placeholder="试着搜索 Studio">
+      <div id="mapHint" class="muted"></div>
+      <p id="empty" hidden>示例里只有 Studio 和 Notes，清空搜索可查看全部。</p>
+      <div id="mapRows"></div>
+    </details>
+    <details id="growth">
+      <summary id="growthTitle"></summary>
+      <div id="growthBody"></div>
+    </details>
+    <p id="result" hidden></p>
+  </section>
+</article>
+<footer>
+  <a class="cta" id="linkRelease" href="https://github.com/violetEver246/disk-lineage-agent/releases/latest" rel="noreferrer" target="_blank">查看 Windows 免安装版</a>
+  <a id="linkRepo" href="https://github.com/violetEver246/disk-lineage-agent" rel="noreferrer" target="_blank">GitHub 仓库</a>
+  <a id="linkTrial" href="https://github.com/violetEver246/disk-lineage-agent/issues/2" rel="noreferrer" target="_blank">参与首批试用</a>
+  <a id="linkFeedback" href="https://github.com/violetEver246/disk-lineage-agent/issues/new?template=02-feedback.yml" rel="noreferrer" target="_blank">反馈试用体验</a>
+  <small id="footerNote">点击链接会打开 GitHub。Windows x64 版尚未签名，下载前请核对来源，运行前请核对 SHA-256。反馈时请隐去个人路径。</small>
+</footer>
+</main>
+<script>
+'use strict';
+
+const PRIVACY_MASK = false;
+const labelMeta = {
+  active_app: { zh: '活跃软件/依赖' },
+  pending: { zh: '待定' }
+};
+const LABEL_EN = {
+  active_app: 'Active App / Runtime',
+  pending: 'Pending'
+};
+
+const I18N = {
+  zh: {
+    htmlLang: 'zh-CN',
+    docTitle: '软件装在 D 盘，C 盘怎么又满了？ · Disk Lineage Agent',
+    badge: 'v0.2.0 · 在线交互演示',
+    toggleBtn: 'EN',
+    toggleAria: 'Switch to English',
+    heroTitle: '软件装在 D 盘，<em>C 盘怎么又满了？</em>',
+    heroSub: '用虚构的 Studio 应用试一遍。全程使用示例数据，不读取你的磁盘，不上传信息。',
+    scanBtns: ['模拟快速扫描', '再次快速扫描', '已完成两次扫描'],
+    resetBtn: '重新体验',
+    counts: ['09:00　使用软件前', '09:00　已记录基线', '17:00　用过 Studio 后'],
+    prompts: [
+      '点「模拟快速扫描」，看看 Studio 在两个盘里分别占了多少空间。',
+      '展开 Studio，看看 C 盘的数据目录。假设用过一下午后，点「再次快速扫描」。',
+      '对照「空间变化」，看一看 C 盘的哪两个目录变了。'
+    ],
+    mapSummary: '软件占用地图',
+    searchAria: '搜索软件、厂商或路径',
+    searchPlaceholder: '试着搜索 Studio',
+    empty: '示例里只有 Studio 和 Notes，清空搜索可查看全部。',
+    plotKey: (size) => `<span>Studio · D 盘安装目录 2.1 GB</span><span>C 盘关联目录 ${size} GB</span>`,
+    result: 'Studio 关联目录增长 3.2 GB，同时下载目录减少 819.2 MB（约 0.8 GB）。假设其他占用不变，C 盘已用空间净增 2.4 GB。软件归属只是估算，清理前请核对实际内容。',
+    linkRelease: '查看 Windows 免安装版',
+    linkRepo: 'GitHub 仓库',
+    linkTrial: '参与首批试用',
+    linkFeedback: '反馈试用体验',
+    footerNote: '点击链接会打开 GitHub。Windows x64 版尚未签名，下载前请核对来源，运行前请核对 SHA-256。反馈时请隐去个人路径。'
+  },
+  en: {
+    htmlLang: 'en',
+    docTitle: 'Installed on D:, why is C: full again? · Disk Lineage Agent',
+    badge: 'v0.2.0 · Online Interactive Demo',
+    toggleBtn: '中文',
+    toggleAria: '切换到中文',
+    heroTitle: 'Installed on D:, <em>why is C: full again?</em>',
+    heroSub: 'Try the workflow with a fictional Studio app. Illustrative sample data only — reads no files and uploads nothing.',
+    scanBtns: ['Simulate Quick Scan', 'Run Quick Scan Again', 'Two Scans Completed'],
+    resetBtn: 'Reset',
+    counts: ['09:00 · Before using Studio', '09:00 · Baseline saved', '17:00 · After using Studio'],
+    prompts: [
+      'Click "Simulate Quick Scan" to see how much space Studio uses across both drives.',
+      'Expand Studio to inspect its C: data folder. Imagine using it for an afternoon, then click "Run Quick Scan Again".',
+      'Check "Space changes" to see which two folders on C: changed.'
+    ],
+    mapSummary: 'Software footprint',
+    searchAria: 'Search app, publisher, or path',
+    searchPlaceholder: 'Try searching Studio',
+    empty: 'Only Studio and Notes exist in this demo. Clear the search box to show all.',
+    plotKey: (size) => `<span>Studio · D: install folder 2.1 GB</span><span>C: linked folder ${size} GB</span>`,
+    result: 'Studio\'s linked folder grew by 3.2 GB while Downloads shrank by 819.2 MB (~0.8 GB). Assuming nothing else changed, C: used space increased by 2.4 GB net. App attribution is estimated; verify actual contents before deleting anything.',
+    linkRelease: 'Get portable Windows ZIP',
+    linkRepo: 'GitHub repository',
+    linkTrial: 'Join early trial',
+    linkFeedback: 'Share feedback',
+    footerNote: 'Links open GitHub in a new tab. Windows x64 builds are unsigned — verify the source and SHA-256 checksum before running. Keep personal paths private when sharing feedback.'
+  }
+};
+
+function detectInitialLang() {
+  const param = new URLSearchParams(location.search).get('lang');
+  if (param === 'en' || param === 'zh') return param;
+  return (navigator.language || '').toLowerCase().startsWith('zh') ? 'zh' : 'en';
+}
+
+let currentLang = detectInitialLang();
+let software = [];
+let step = 0;
+
+function maskPath(s) {
+  if (!PRIVACY_MASK) return String(s);
+  return String(s).replace(/C:\\Users\\[^\\]+/gi, 'C:\\Users\\User');
+}
+
+function escapeHtml(s) {
+  return maskPath(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function formatSpace(bytes) {
+  let n = Math.abs(bytes), i = 0;
+  while (n >= 1024 && i < 4) { n /= 1024; i++; }
+  return (bytes < 0 ? '−' : bytes > 0 ? '+' : '') + n.toFixed(i ? 1 : 0) + ' ' + ['B', 'KB', 'MB', 'GB', 'TB'][i];
+}
+
+function renderSoftware() {
+  const en = currentLang === 'en';
+  const query = document.getElementById('mapSearch').value.trim().toLowerCase();
+  const list = software.filter(a => [a.name, a.publisher, ...a.paths.map(p => p.path)].join(' ').toLowerCase().includes(query));
+  document.getElementById('mapHint').textContent = list.length + (en
+    ? ' matches · Estimated per app, excluding nested paths and links. Do not sum across apps.'
+    : ' 项 · 按关联路径估算，同一软件排除嵌套目录和联接。不同软件可能共用目录。');
+  const size = n => formatSpace(n).replace('+', '');
+  const max = Math.max(1, list[0]?.size_bytes || 0);
+  document.getElementById('mapRows').innerHTML = list.map(a => {
+    const drives = [...new Set(a.paths.map(p => p.drive))].join(' / ') || a.install_drive;
+    return '<details class="log-row"><summary style="cursor:pointer;overflow-wrap:anywhere"><b>'
+      + escapeHtml(a.name) + '</b> <span class="muted">' + escapeHtml(a.version || '') + ' · ' + escapeHtml(drives || '–') + '</span> <strong style="float:right">'
+      + (a.paths.length ? size(a.size_bytes) : (en ? 'Unmeasured' : '未测量')) + '</strong></summary>'
+      + '<div class="bar" style="margin:8px 0"><div style="background:var(--accent);width:' + 100 * a.size_bytes / max + '%"></div></div>'
+      + a.paths.map(p => '<div class="log-row" style="overflow-wrap:anywhere;"><b>' + size(p.size_bytes) + '</b> · '
+      + escapeHtml(en ? LABEL_EN[p.label] || p.label : labelMeta[p.label]?.zh || p.label)
+      + (p.counted ? '' : (en ? ' (excluded)' : '（不重复计入）')) + ' · <span class="path-code">' + escapeHtml(p.path) + '</span></div>').join('')
+      + '</details>';
+  }).join('');
+}
+
+function renderChanges(data) {
+  const en = currentLang === 'en', c = data.changes || {};
+  const title = document.getElementById('growthTitle'), body = document.getElementById('growthBody');
+  const usage = Object.entries(c.drives || {}).map(([d, n]) => d + ' ' + formatSpace(n)).join('   ·   ');
+  title.textContent = (en ? 'Space changes' : '空间变化') + '   ·   ' + (usage || (c.at
+    ? (en ? 'Baseline saved' : '已记录基线') : (en ? 'Waiting for first scan' : '等待首次扫描')));
+  const rows = c.rows || [], max = Math.max(1, ...rows.map(r => Math.abs(r.delta)));
+  const subtitle = c.previous ? (c.mode === 'full' ? (en ? 'Full' : '完整扫描') : (en ? 'Quick' : '快速扫描'))
+    + ' · ' + c.previous.slice(0, 16).replace('T', ' ') + ' → ' + c.at.slice(0, 16).replace('T', ' ')
+    : (en ? 'Run two scans in the same mode to compare.' : '同一模式扫描两次后，可查看各盘净变化和目录变化排行。');
+  body.innerHTML = '<div class="muted" style="margin:12px 0">' + escapeHtml(subtitle) + '</div>';
+  if (c.previous) {
+    body.innerHTML += rows.map(r => {
+      const color = r.delta > 0 ? 'var(--warn)' : 'var(--success)';
+      return '<div class="log-row" style="display:grid;grid-template-columns:minmax(0,1fr) 20% 100px;align-items:center;gap:12px">'
+        + '<span class="path-code" style="overflow-wrap:anywhere">' + escapeHtml(r.path) + '</span>'
+        + '<div class="bar" style="margin:0"><div style="background:' + color + ';width:' + Math.max(1, Math.abs(r.delta) * 100 / max) + '%"></div></div>'
+        + '<b style="text-align:right;color:' + color + '">' + formatSpace(r.delta) + '</b></div>';
+    }).join('') + '<div class="muted" style="margin-top:8px">' + (en ? 'Up to 12 paths measured in both scans. Partial paths excluded.' : '仅列出两次均完整读取的目录，按变化绝对值显示前 12 项。盘符净变化包含其他文件和系统开销。') + '</div>';
+  }
+  const history = data.history || [];
+  if (history.length > 1) {
+    const list = document.createElement('details');
+    list.style.marginTop = '12px';
+    list.innerHTML = '<summary style="cursor:pointer">' + (en ? 'Disk usage history' : '已用空间历史') + ' · ' + history.length + '</summary>';
+    for (const h of [...history].reverse()) {
+      const line = document.createElement('div');
+      line.className = 'log-row';
+      line.textContent = h.at.slice(0, 19).replace('T', ' ') + '   ·   ' + Object.entries(h.usage).map(([d, n]) => d + ' ' + formatSpace(n).replace('+', '')).join('   ·   ');
+      list.append(line);
+    }
+    body.append(list);
+  }
+}
+
+const el = id => document.getElementById(id);
+const gb = n => Math.round(n * 1024 ** 3);
+function dir(p, v) { return { path: p, size_bytes: gb(v), drive: p.slice(0, 2), label: 'active_app', counted: true }; }
+const folder = 'C:\\Users\\Demo\\AppData\\Local\\Studio';
+
+function search() {
+  renderSoftware();
+  el('empty').hidden = !!el('mapRows').childElementCount;
+}
+
+function applyStaticStrings() {
+  const t = I18N[currentLang];
+  document.documentElement.lang = t.htmlLang;
+  document.title = t.docTitle;
+  el('badgeText').textContent = t.badge;
+  el('langToggle').textContent = t.toggleBtn;
+  el('langToggle').setAttribute('aria-label', t.toggleAria);
+  el('heroTitle').innerHTML = t.heroTitle;
+  el('heroSub').textContent = t.heroSub;
+  el('reset').textContent = t.resetBtn;
+  el('mapSummary').textContent = t.mapSummary;
+  el('mapSearch').setAttribute('aria-label', t.searchAria);
+  el('mapSearch').placeholder = t.searchPlaceholder;
+  el('empty').textContent = t.empty;
+  el('result').textContent = t.result;
+  el('linkRelease').textContent = t.linkRelease;
+  el('linkRepo').textContent = t.linkRepo;
+  el('linkTrial').textContent = t.linkTrial;
+  el('linkFeedback').textContent = t.linkFeedback;
+  el('footerNote').textContent = t.footerNote;
+}
+
+function show(n, keepSearch) {
+  step = n;
+  const t = I18N[currentLang];
+  el('scan').disabled = n === 2;
+  el('scan').textContent = t.scanBtns[n];
+  el('count').textContent = t.counts[n];
+  el('prompt').textContent = t.prompts[n];
+  el('data').hidden = !n;
+  el('result').hidden = n !== 2;
+  if (!keepSearch) el('mapSearch').value = '';
+  el('map').open = n === 1;
+  el('growth').open = n === 2;
+  if (!n) return;
+  const size = n === 1 ? 1.2 : 4.4;
+  software = [
+    { name: 'Studio', version: '1.0', publisher: 'Demo', size_bytes: gb(2.1 + size), paths: [dir('D:\\Studio', 2.1), dir(folder, size)] },
+    { name: 'Notes', version: '2.0', publisher: 'Demo', size_bytes: gb(0.5), paths: [dir('D:\\Notes', 0.5)] }
+  ];
+  search();
+  const ratio = 100 * 2.1 / (size + 2.1);
+  el('plot').firstElementChild.style.width = ratio + '%';
+  el('plot').lastElementChild.style.width = (100 - ratio) + '%';
+  el('plotKey').innerHTML = t.plotKey(size);
+  const first = '2026-12-14T09:00:00', second = '2026-12-14T17:00:00';
+  renderChanges({
+    changes: n === 1
+      ? { at: first }
+      : {
+          mode: 'quick',
+          previous: first,
+          at: second,
+          drives: { 'C:': gb(2.4), 'D:': 0 },
+          rows: [
+            { path: folder, delta: gb(3.2) },
+            { path: 'C:\\Users\\Demo\\Downloads', delta: -gb(0.8) }
+          ]
+        }
+  });
+}
+
+function setLang(lang) {
+  currentLang = lang === 'en' ? 'en' : 'zh';
+  applyStaticStrings();
+  show(step, true);
+}
+
+el('langToggle').onclick = () => setLang(currentLang === 'zh' ? 'en' : 'zh');
+el('scan').onclick = () => show(Math.min(step + 1, 2));
+el('reset').onclick = () => show(0);
+el('mapSearch').oninput = search;
+
+applyStaticStrings();
+show(0);
+</script>
+</body>
+</html>
