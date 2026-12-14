@@ -4,7 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self'; media-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
-<title>软件明明装在 D 盘，为什么 C 盘还是越来越小？ · Disk Lineage Agent</title>
+<title>Disk Lineage Agent · 盘符空间追踪 — 软件明明装在 D 盘，为什么 C 盘还是越来越小？</title>
+<meta name="description" content="Disk Lineage Agent（盘符空间追踪）：免费开源的 Windows 本地磁盘空间追踪与 C 盘清理决策工具。对比两次扫描看清谁在偷占 C 盘、查看跨盘软件占用地图、删前解释影响，支持免下载在线体验。">
+<meta name="keywords" content="Disk Lineage Agent,盘符空间追踪,C盘清理,AppData清理,Windows开源清理工具,软件装在D盘C盘满">
+<link rel="canonical" href="https://violetever246.github.io/disk-lineage-agent/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Disk Lineage Agent · 盘符空间追踪 — 软件明明装在 D 盘，为什么 C 盘还是越来越小？">
+<meta property="og:description" content="免费开源的 Windows 本地磁盘空间追踪工具。对比两次扫描找出偷占 C 盘空间的目录，支持免下载在线体验。">
+<meta property="og:url" content="https://violetever246.github.io/disk-lineage-agent/">
+<meta property="og:image" content="https://violetever246.github.io/disk-lineage-agent/media/poster.png">
 <!--
   Optional Zero-Cookie Privacy-Friendly Analytics (disabled by default to keep strict connect-src 'none'):
   1) GoatCounter: update CSP connect-src/script-src to allow https://gc.zgo.at and https://<your-site>.goatcounter.com, then uncomment:
@@ -206,7 +214,7 @@ footer small{display:block;width:100%;font-size:13.5px;margin-top:12px}
 <main>
   <header class="hero">
     <div class="hero-top">
-      <b>Disk Lineage Agent</b>
+      <b id="brandTitle">Disk Lineage Agent · 盘符空间追踪</b>
       <span class="header-meta">
         <small id="badgeText">v0.2.0 · 开源免费 · 默认本地运行</small>
         <button id="langToggle" type="button" aria-label="Switch language">EN</button>
@@ -216,7 +224,8 @@ footer small{display:block;width:100%;font-size:13.5px;margin-top:12px}
     <p class="hero-sub" id="heroSub">找出空间去了哪里，了解目录可能属于哪个软件。默认本地只读扫描，无需安装也能先在线试一遍。</p>
     <div class="hero-actions">
       <a class="cta" id="btnTryDemo" href="#demoSection">在线体验，无需安装</a>
-      <a class="btn btn-secondary" id="btnDownloadHero" href="https://github.com/violetEver246/disk-lineage-agent/releases/latest/download/DiskLineageAgent-Windows-x64.zip" rel="noreferrer" target="_blank">下载 Windows 版</a>
+      <a class="btn btn-secondary" id="btnDownloadChina" href="https://gitcode.com/qq_59348834/disk-lineage-agent/releases/download/v0.2.0/DiskLineageAgent-Windows-x64.zip" rel="noreferrer" target="_blank">下载 Windows 版（国内直连）</a>
+      <a class="btn btn-ghost-dark" id="btnDownloadHero" href="https://github.com/violetEver246/disk-lineage-agent/releases/latest/download/DiskLineageAgent-Windows-x64.zip" rel="noreferrer" target="_blank">GitHub 官方下载</a>
       <button class="btn btn-ghost-dark" id="btnCopyUrl" type="button">📋 复制电脑端下载地址</button>
     </div>
     <div class="copy-feedback" id="copyFeedback" role="status" aria-live="polite"></div>
@@ -289,6 +298,15 @@ footer small{display:block;width:100%;font-size:13.5px;margin-top:12px}
         <ul class="trust-list" id="limitList"></ul>
       </div>
     </div>
+    <div class="mini-card" style="margin-top:16px">
+      <h3 id="shaTitle">v0.2.0 官方包 SHA-256 校验值</h3>
+      <p class="muted" id="shaIntro" style="margin:4px 0 8px">无论从 GitHub 还是国内镜像下载，安装包必须与下方 SHA-256 完全一致：</p>
+      <div class="path-code" style="background:#edf2f8;padding:10px 12px;border-radius:10px;font-size:13.5px">
+        <div><b>DiskLineageAgent-Windows-x64.zip</b></div>
+        <div>40faa056be7db863f0a3791743ff6f8fff7678890a7b38f3692a07b7ed935723</div>
+      </div>
+      <div class="path-code" style="margin-top:8px;font-size:13.5px;color:#334863" id="shaCmd">PowerShell 校验命令：Get-FileHash -Algorithm SHA256 .\DiskLineageAgent-Windows-x64.zip</div>
+    </div>
   </section>
 
   <section class="section-card" id="faqSection">
@@ -299,7 +317,8 @@ footer small{display:block;width:100%;font-size:13.5px;margin-top:12px}
 
   <footer>
     <div class="footer-links">
-      <a class="cta" id="linkRelease" href="https://github.com/violetEver246/disk-lineage-agent/releases/latest" rel="noreferrer" target="_blank">查看 Windows 免安装版</a>
+      <a class="cta" id="linkChinaRelease" href="https://gitcode.com/qq_59348834/disk-lineage-agent/releases/v0.2.0" rel="noreferrer" target="_blank">国内高速下载（GitCode）</a>
+      <a class="btn btn-outline" id="linkRelease" href="https://github.com/violetEver246/disk-lineage-agent/releases/latest" rel="noreferrer" target="_blank">GitHub 官方发布页</a>
       <button class="btn btn-outline" id="btnCopyUrlFooter" type="button">📋 复制电脑端下载地址</button>
       <a id="linkRepo" href="https://github.com/violetEver246/disk-lineage-agent" rel="noreferrer" target="_blank">GitHub 源代码</a>
       <a id="linkTrial" href="https://github.com/violetEver246/disk-lineage-agent/issues/2" rel="noreferrer" target="_blank">参与首批试用</a>
@@ -307,13 +326,14 @@ footer small{display:block;width:100%;font-size:13.5px;margin-top:12px}
       <a id="linkChangelog" href="https://github.com/violetEver246/disk-lineage-agent/blob/main/CHANGELOG.md" rel="noreferrer" target="_blank">更新日志</a>
     </div>
     <div class="copy-feedback-light" id="copyFeedbackFooter" role="status" aria-live="polite"></div>
-    <small id="footerNote">点击链接会打开 GitHub。Windows x64 版尚未签名，下载前请核对来源，运行前请核对 SHA-256。反馈时请隐去个人路径。</small>
+    <small id="footerNote">国内镜像与 GitHub 官方发布同一份构建（SHA-256 一致）。Windows x64 版尚未签名，下载前请核对来源，运行前请核对 SHA-256。反馈时请隐去个人路径。</small>
   </footer>
 </main>
 <script>
 'use strict';
 
 const RELEASE_LATEST_URL = 'https://github.com/violetEver246/disk-lineage-agent/releases/latest';
+const GITCODE_RELEASE_URL = 'https://gitcode.com/qq_59348834/disk-lineage-agent/releases/v0.2.0';
 const PRIVACY_MASK = false;
 const labelMeta = {
   active_app: { zh: '活跃软件/依赖' },
@@ -333,17 +353,20 @@ function trackEvent(name) {
 const I18N = {
   zh: {
     htmlLang: 'zh-CN',
-    docTitle: '软件明明装在 D 盘，为什么 C 盘还是越来越小？ · Disk Lineage Agent',
+    docTitle: 'Disk Lineage Agent · 盘符空间追踪 — 软件明明装在 D 盘，为什么 C 盘还是越来越小？',
+    brandTitle: 'Disk Lineage Agent · 盘符空间追踪',
     badge: 'v0.2.0 · 开源免费 · 默认本地运行',
     toggleBtn: 'EN',
     toggleAria: 'Switch to English',
     heroTitle: '软件明明装在 D 盘，<em>为什么 C 盘还是越来越小？</em>',
     heroSub: '找出空间去了哪里，了解目录可能属于哪个软件。默认本地只读扫描，无需安装也能先在线试一遍。',
     btnTryDemo: '在线体验，无需安装',
-    btnDownloadHero: '下载 Windows 版',
+    btnDownloadChina: '下载 Windows 版（国内直连）',
+    btnDownloadHero: 'GitHub 官方下载',
     btnCopyUrl: '📋 复制电脑端下载地址',
-    copyDone: '✓ 已复制发布页地址，回到电脑浏览器粘贴即可下载并核对 SHA-256',
-    copyFail: '无法自动复制，请手动复制该地址：' + RELEASE_LATEST_URL,
+    copyUrl: GITCODE_RELEASE_URL,
+    copyDone: '✓ 已复制国内直连发布页地址（与 GitHub 同款 SHA-256），回到电脑浏览器粘贴即可免登录下载',
+    copyFail: '无法自动复制，请手动复制该地址：' + GITCODE_RELEASE_URL,
     videoHeading: '24 秒看懂：怎么找出 D 盘软件在 C 盘留下的空间',
     videoCaption: '24 秒操作演示（采用虚构 Studio 示例数据，展示跨盘目录定位与两次扫描变化对比）',
     questionsHeading: '帮你先搞清楚这 3 件事',
@@ -383,6 +406,9 @@ const I18N = {
       '软件占用地图中的归属关系是基于注册表与路径线索的估算，清理前请亲自打开目录确认。',
       '使用目录联接迁移前，请先关闭相关软件并提前备份重要文件。'
     ],
+    shaTitle: 'v0.2.0 官方包 SHA-256 校验值',
+    shaIntro: '无论从官方渠道还是国内镜像下载，压缩包必须与下方 SHA-256 完全一致：',
+    shaCmd: 'PowerShell 校验命令：Get-FileHash -Algorithm SHA256 .\\DiskLineageAgent-Windows-x64.zip',
     faqHeading: '3 步上手与常见问题',
     steps: [
       ['1. 解压运行', '下载 ZIP 解压到独立可写文件夹，双击 DiskLineageAgent.exe 打开本地网页。'],
@@ -395,25 +421,29 @@ const I18N = {
       ['点扫描或开启守护会自动删我的文件吗？', '绝对不会。扫描和 24h 守护都是只读监听与标注；任何清理都必须经过你先预览、再二次确认，且只移入 Windows 回收站（随时可还原）。'],
       ['这个在线体验页会记录隐私或设置追踪 Cookie 吗？', '不会。本页使用严格的内容安全策略（connect-src none），不读取本机磁盘、不写入追踪 Cookie，也不加载任何广告或第三方追踪脚本。']
     ],
-    linkRelease: '查看 Windows 免安装版',
+    linkChinaRelease: '国内高速下载（GitCode）',
+    linkRelease: 'GitHub 官方发布页',
     linkRepo: 'GitHub 源代码',
     linkTrial: '参与首批试用',
     linkFeedback: '反馈试用体验',
     linkChangelog: '更新日志',
-    footerNote: '点击链接会打开 GitHub。Windows x64 版尚未签名，下载前请核对来源，运行前请核对 SHA-256。反馈时请隐去个人路径。'
+    footerNote: '国内镜像与 GitHub 官方发布同一份构建（SHA-256 一致）。Windows x64 版尚未签名，下载前请核对来源，运行前请核对 SHA-256。反馈时请隐去个人路径。'
   },
   en: {
     htmlLang: 'en',
-    docTitle: 'Installed on D:, why is C: still shrinking? · Disk Lineage Agent',
+    docTitle: 'Disk Lineage Agent — Installed on D:, why is C: still shrinking?',
+    brandTitle: 'Disk Lineage Agent',
     badge: 'v0.2.0 · Open Source · Local by Default',
     toggleBtn: '中文',
     toggleAria: '切换到中文',
     heroTitle: 'Installed on D:, <em>why is C: still shrinking?</em>',
     heroSub: 'See where your space went and which app may own each folder. Read-only and local by default — try the flow here before downloading.',
     btnTryDemo: 'Try interactive demo',
-    btnDownloadHero: 'Download for Windows',
+    btnDownloadChina: 'Download (China Mirror · GitCode)',
+    btnDownloadHero: 'Download (GitHub)',
     btnCopyUrl: '📋 Copy desktop download URL',
-    copyDone: '✓ Copied the release URL. Paste it on your PC browser to download and check SHA-256.',
+    copyUrl: RELEASE_LATEST_URL,
+    copyDone: '✓ Copied the release URL (same SHA-256 across GitHub and GitCode). Paste it on your PC browser to download.',
     copyFail: 'Could not copy automatically. Copy this URL manually: ' + RELEASE_LATEST_URL,
     videoHeading: '24s Walkthrough: Spot D: Apps Writing to C:',
     videoCaption: '24-second walkthrough (fictional Studio sample data showing cross-drive mapping and two-scan comparison)',
@@ -454,6 +484,9 @@ const I18N = {
       'Software ownership in the footprint map is estimated from registry and path clues; inspect folder contents before cleaning.',
       'Close target applications and back up important data before migrating folders with NTFS junctions.'
     ],
+    shaTitle: 'Official v0.2.0 SHA-256 Checksum',
+    shaIntro: 'Whichever mirror you download from, verify the ZIP matches this exact SHA-256 hash:',
+    shaCmd: 'PowerShell command: Get-FileHash -Algorithm SHA256 .\\DiskLineageAgent-Windows-x64.zip',
     faqHeading: 'Quick Start & FAQ',
     steps: [
       ['1. Unzip & Launch', 'Extract the ZIP into a dedicated writable folder and double-click DiskLineageAgent.exe.'],
@@ -466,12 +499,13 @@ const I18N = {
       ['Can scanning or 24h Guardian delete files automatically?', 'Never. Scanning and watching only record observations. File removal requires a single-use preview confirmation and goes only to the Windows Recycle Bin.'],
       ['Does this online demo page use tracking cookies?', 'No. It runs under a strict CSP (connect-src none), accesses zero local files, sets zero cookies, and loads no third-party tracker scripts.']
     ],
-    linkRelease: 'Get portable Windows ZIP',
+    linkChinaRelease: 'China Mirror (GitCode)',
+    linkRelease: 'GitHub Releases',
     linkRepo: 'GitHub repository',
     linkTrial: 'Join early trial',
     linkFeedback: 'Share feedback',
     linkChangelog: 'Changelog',
-    footerNote: 'Links open GitHub in a new tab. Windows x64 builds are unsigned — verify the source and SHA-256 checksum before running. Keep personal paths private when sharing feedback.'
+    footerNote: 'Both mirrors serve the identical build (matching SHA-256). Windows x64 builds are unsigned — verify the source and SHA-256 checksum before running. Keep personal paths private when sharing feedback.'
   }
 };
 
@@ -559,12 +593,14 @@ function applyStaticStrings() {
   const t = I18N[currentLang];
   document.documentElement.lang = t.htmlLang;
   document.title = t.docTitle;
+  el('brandTitle').textContent = t.brandTitle;
   el('badgeText').textContent = t.badge;
   el('langToggle').textContent = t.toggleBtn;
   el('langToggle').setAttribute('aria-label', t.toggleAria);
   el('heroTitle').innerHTML = t.heroTitle;
   el('heroSub').textContent = t.heroSub;
   el('btnTryDemo').textContent = t.btnTryDemo;
+  el('btnDownloadChina').textContent = t.btnDownloadChina;
   el('btnDownloadHero').textContent = t.btnDownloadHero;
   el('btnCopyUrl').textContent = t.btnCopyUrl;
   el('btnCopyUrlFooter').textContent = t.btnCopyUrl;
@@ -594,11 +630,15 @@ function applyStaticStrings() {
   el('safeList').innerHTML = t.safeItems.map(item => '<li>' + escapeHtml(item) + '</li>').join('');
   el('limitTitle').textContent = t.limitTitle;
   el('limitList').innerHTML = t.limitItems.map(item => '<li>' + escapeHtml(item) + '</li>').join('');
+  el('shaTitle').textContent = t.shaTitle;
+  el('shaIntro').textContent = t.shaIntro;
+  el('shaCmd').textContent = t.shaCmd;
 
   el('faqHeading').textContent = t.faqHeading;
   el('guideSteps').innerHTML = t.steps.map(s => '<div class="step-chip"><b>' + escapeHtml(s[0]) + '</b>' + escapeHtml(s[1]) + '</div>').join('');
   el('faqList').innerHTML = t.faqs.map(f => '<details><summary>' + escapeHtml(f[0]) + '</summary><div class="faq-ans">' + escapeHtml(f[1]) + '</div></details>').join('');
 
+  el('linkChinaRelease').textContent = t.linkChinaRelease;
   el('linkRelease').textContent = t.linkRelease;
   el('linkRepo').textContent = t.linkRepo;
   el('linkTrial').textContent = t.linkTrial;
@@ -655,16 +695,17 @@ function setLang(lang) {
 
 async function copyDesktopUrl(targetFeedbackId) {
   const t = I18N[currentLang];
+  const copyTarget = t.copyUrl || RELEASE_LATEST_URL;
   let copied = false;
   if (navigator.clipboard && window.isSecureContext) {
     try {
-      await navigator.clipboard.writeText(RELEASE_LATEST_URL);
+      await navigator.clipboard.writeText(copyTarget);
       copied = true;
     } catch (_) {}
   }
   if (!copied) {
     const ta = document.createElement('textarea');
-    ta.value = RELEASE_LATEST_URL;
+    ta.value = copyTarget;
     ta.setAttribute('readonly', '');
     ta.style.position = 'fixed';
     ta.style.opacity = '0';
@@ -694,6 +735,7 @@ el('btnTryDemo').onclick = () => {
   void scanBtn.offsetWidth;
   scanBtn.classList.add('pulse');
 };
+el('btnDownloadChina').onclick = () => trackEvent('click-download-china');
 el('btnDownloadHero').onclick = () => trackEvent('click-download-hero');
 el('btnCopyUrl').onclick = () => copyDesktopUrl('copyFeedback');
 el('btnCopyUrlFooter').onclick = () => copyDesktopUrl('copyFeedbackFooter');

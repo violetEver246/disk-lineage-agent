@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://violetever246.github.io/disk-lineage-agent/sitemap.xml
