@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self'; media-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' https://cloud.umami.is; img-src 'self'; media-src 'self'; connect-src https://api-gateway.umami.dev https://cloud.umami.is; base-uri 'none'; form-action 'none'">
 <title>Disk Lineage Agent · 盘符空间追踪 — 软件明明装在 D 盘，为什么 C 盘还是越来越小？</title>
 <meta name="description" content="Disk Lineage Agent（盘符空间追踪）：免费开源的 Windows 本地磁盘空间追踪与 C 盘清理决策工具。对比两次扫描看清谁在偷占 C 盘、查看跨盘软件占用地图、删前解释影响，支持免下载在线体验。">
 <meta name="keywords" content="Disk Lineage Agent,盘符空间追踪,C盘清理,AppData清理,Windows开源清理工具,软件装在D盘C盘满">
@@ -13,12 +13,8 @@
 <meta property="og:description" content="免费开源的 Windows 本地磁盘空间追踪工具。对比两次扫描找出偷占 C 盘空间的目录，支持免下载在线体验。">
 <meta property="og:url" content="https://violetever246.github.io/disk-lineage-agent/">
 <meta property="og:image" content="https://violetever246.github.io/disk-lineage-agent/media/poster.png">
-<!--
-  Optional Zero-Cookie Privacy-Friendly Analytics (disabled by default to keep strict connect-src 'none'):
-  1) GoatCounter: update CSP connect-src/script-src to allow https://gc.zgo.at and https://<your-site>.goatcounter.com, then uncomment:
-     <script data-goatcounter="https://<your-site>.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
-  2) Cloudflare Web Analytics: allow https://static.cloudflareinsights.com in CSP and paste your Cloudflare beacon script.
--->
+<!-- Cookieless Privacy-Friendly Analytics (Umami Cloud Free Hobby Plan — 0 cookies, 0 disk access) -->
+<script id="umamiScript" defer src="https://cloud.umami.is/script.js" data-website-id="ca9f0a0a-f896-438b-90c1-f7f959286d03" data-auto-track="false"></script>
 <style>
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
@@ -334,6 +330,7 @@ footer small{display:block;width:100%;font-size:13.5px;margin-top:12px}
 
 const RELEASE_LATEST_URL = 'https://github.com/violetEver246/disk-lineage-agent/releases/latest';
 const GITCODE_RELEASE_URL = 'https://gitcode.com/qq_59348834/disk-lineage-agent/releases/v0.2.0';
+const TRAFFIC_SRC = new URLSearchParams(location.search).get('src') || 'direct';
 const PRIVACY_MASK = false;
 const labelMeta = {
   active_app: { zh: '活跃软件/依赖' },
@@ -344,9 +341,28 @@ const LABEL_EN = {
   pending: 'Pending'
 };
 
-function trackEvent(name) {
-  if (window.goatcounter && typeof window.goatcounter.count === 'function') {
-    window.goatcounter.count({ path: name, event: true });
+const pendingEvents = [];
+let umamiInitialized = false;
+
+function flushPendingEvents() {
+  if (!window.umami || typeof window.umami.track !== 'function') return;
+  if (!umamiInitialized) {
+    umamiInitialized = true;
+    window.umami.track();
+  }
+  while (pendingEvents.length) {
+    const [evtName, evtPayload] = pendingEvents.shift();
+    window.umami.track(evtName, evtPayload);
+  }
+}
+
+function trackEvent(name, extra) {
+  const payload = Object.assign({ src: TRAFFIC_SRC, lang: typeof currentLang === 'string' ? currentLang : 'zh' }, extra || {});
+  if (window.umami && typeof window.umami.track === 'function') {
+    flushPendingEvents();
+    window.umami.track(name, payload);
+  } else {
+    pendingEvents.push([name, payload]);
   }
 }
 
@@ -419,7 +435,7 @@ const I18N = {
       ['Windows 提示“已保护你的电脑 / 未知发布者”安全吗？', '因为这是独立开源小工具，目前尚未购买每年数百美元的商业代码签名证书。顾虑安全可以直接去 GitHub 仓库审计纯 Python 标准库源码（零第三方依赖），也可以在发布页核对 SHA-256 后再运行。'],
       ['软件会收集我的硬盘文件列表或路径隐私吗？', '不会。软件默认只在你本机回环地址（127.0.0.1）运行；AI 分析默认关闭，只有你手动打开并配置自己的接口时才会在请求时发送对应目录线索。'],
       ['点扫描或开启守护会自动删我的文件吗？', '绝对不会。扫描和 24h 守护都是只读监听与标注；任何清理都必须经过你先预览、再二次确认，且只移入 Windows 回收站（随时可还原）。'],
-      ['这个在线体验页会记录隐私或设置追踪 Cookie 吗？', '不会。本页使用严格的内容安全策略（connect-src none），不读取本机磁盘、不写入追踪 Cookie，也不加载任何广告或第三方追踪脚本。']
+      ['这个在线体验页会记录隐私或设置追踪 Cookie 吗？', '不会收集个人隐私。本页仅使用无 Cookie 的开源 Umami 统计匿名页面浏览与体验/下载按钮点击次数（用于判断渠道效果），绝不读取你的本地磁盘、不写入追踪 Cookie、不加载广告脚本，桌面端 exe 内更是完全没有任何行为统计代码。']
     ],
     linkChinaRelease: '国内高速下载（GitCode）',
     linkRelease: 'GitHub 官方发布页',
@@ -497,7 +513,7 @@ const I18N = {
       ['Why does Windows show an "Unknown publisher" SmartScreen warning?', 'As an independent open-source tool, the binary does not yet carry a commercial code-signing certificate. You can verify the published SHA-256 checksum or run directly from pure Python stdlib source.'],
       ['Does this upload my file paths or personal data?', 'No. The desktop console binds only to 127.0.0.1. AI deep inspection is disabled by default and only calls your configured provider when explicitly triggered.'],
       ['Can scanning or 24h Guardian delete files automatically?', 'Never. Scanning and watching only record observations. File removal requires a single-use preview confirmation and goes only to the Windows Recycle Bin.'],
-      ['Does this online demo page use tracking cookies?', 'No. It runs under a strict CSP (connect-src none), accesses zero local files, sets zero cookies, and loads no third-party tracker scripts.']
+      ['Does this online demo page use tracking cookies?', 'No. It uses cookieless Umami analytics strictly to count anonymous pageviews and demo/download button clicks — zero local disk access, zero tracking cookies, zero ad scripts, and zero telemetry inside the desktop executable.']
     ],
     linkChinaRelease: 'China Mirror (GitCode)',
     linkRelease: 'GitHub Releases',
@@ -724,31 +740,45 @@ async function copyDesktopUrl(targetFeedbackId) {
     el('copyFeedback').textContent = '';
     el('copyFeedbackFooter').textContent = '';
   }, 4000);
-  trackEvent('copy-desktop-url');
+  trackEvent('copy_download_url');
 }
 
 el('langToggle').onclick = () => setLang(currentLang === 'zh' ? 'en' : 'zh');
 el('btnTryDemo').onclick = () => {
-  trackEvent('jump-to-demo');
+  trackEvent('demo_start', { trigger: 'hero_cta' });
   const scanBtn = el('scan');
   scanBtn.classList.remove('pulse');
   void scanBtn.offsetWidth;
   scanBtn.classList.add('pulse');
 };
-el('btnDownloadChina').onclick = () => trackEvent('click-download-china');
-el('btnDownloadHero').onclick = () => trackEvent('click-download-hero');
+el('btnDownloadChina').onclick = () => trackEvent('download_gitcode', { placement: 'hero' });
+el('btnDownloadHero').onclick = () => trackEvent('download_github', { placement: 'hero' });
+el('linkChinaRelease').onclick = () => trackEvent('download_gitcode', { placement: 'footer' });
+el('linkRelease').onclick = () => trackEvent('download_github', { placement: 'footer' });
+el('linkRepo').onclick = () => trackEvent('source_click', { target: 'repo' });
+el('linkChangelog').onclick = () => trackEvent('source_click', { target: 'changelog' });
+el('linkTrial').onclick = () => trackEvent('feedback_click', { target: 'early_trial' });
+el('linkFeedback').onclick = () => trackEvent('feedback_click', { target: 'issue_template' });
 el('btnCopyUrl').onclick = () => copyDesktopUrl('copyFeedback');
 el('btnCopyUrlFooter').onclick = () => copyDesktopUrl('copyFeedbackFooter');
 el('scan').onclick = () => {
   const next = Math.min(step + 1, 2);
   show(next);
-  trackEvent('demo-step-' + next);
+  if (next === 1) trackEvent('demo_start', { trigger: 'scan_button' });
+  else if (next === 2) trackEvent('demo_complete');
 };
 el('reset').onclick = () => show(0);
 el('mapSearch').oninput = search;
 
+const umamiTag = el('umamiScript');
+if (umamiTag) umamiTag.addEventListener('load', flushPendingEvents);
+window.addEventListener('DOMContentLoaded', flushPendingEvents);
+window.addEventListener('load', flushPendingEvents);
+
 applyStaticStrings();
 show(0);
+trackEvent('page_view');
+flushPendingEvents();
 </script>
 </body>
 </html>
